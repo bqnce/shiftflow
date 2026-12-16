@@ -8,6 +8,7 @@ public class AppDbContext : DbContext
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<Shift> Shifts => Set<Shift>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -23,6 +24,19 @@ public class AppDbContext : DbContext
                   .HasConversion<string>()
                   .HasMaxLength(20)
                   .IsRequired();
+        });
+
+        modelBuilder.Entity<Shift>(entity =>
+        {
+            entity.Property(s => s.Position).HasMaxLength(80).IsRequired();
+            entity.Property(s => s.Notes).HasMaxLength(300);
+
+            entity.HasOne(s => s.User)
+                  .WithMany()
+                  .HasForeignKey(s => s.UserId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(s => new { s.UserId, s.StartTime, s.EndTime });
         });
     }
 }
