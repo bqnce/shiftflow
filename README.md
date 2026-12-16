@@ -17,3 +17,5 @@ Többműszakos munkahelyeken (ügyfélszolgálatok, vendéglátóhelyek, kiskere
 - **Tesztek:** xUnit (unit és integrációs tesztek)
 - **Frontend:** Next.js (App Router, TypeScript), Tailwind CSS
 - **Adatbázis:** PostgreSQL (relációs adatbázis)
+
+teszt
