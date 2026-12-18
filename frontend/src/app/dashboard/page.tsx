@@ -18,12 +18,21 @@ import {
   getShiftDurationHours,
   Shift,
 } from "@/lib/shifts";
+import {
+  getApprovalListings,
+  getMarketListings,
+  getMyListings,
+  ShiftListing,
+} from "@/lib/listings";
 import { CreateShiftModal } from "@/components/CreateShiftModal";
 import { CompanyActionModal } from "@/components/CompanyActionModal";
 import { MembersPanel } from "@/components/MembersPanel";
 import { AdminPanel } from "@/components/AdminPanel";
+import { CreateListingModal } from "@/components/CreateListingModal";
+import { MarketplacePanel } from "@/components/MarketplacePanel";
+import { ApprovalsPanel } from "@/components/ApprovalsPanel";
 
-type ViewMode = "all" | "my" | "members";
+type ViewMode = "all" | "my" | "market" | "approvals" | "members";
 
 export default function DashboardPage() {
   const {
@@ -43,9 +52,14 @@ export default function DashboardPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("my");
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [members, setMembers] = useState<CompanyMember[]>([]);
+  const [marketListings, setMarketListings] = useState<ShiftListing[]>([]);
+  const [myListings, setMyListings] = useState<ShiftListing[]>([]);
+  const [approvalListings, setApprovalListings] = useState<ShiftListing[]>([]);
   const [isFetching, setIsFetching] = useState(false);
+
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
+  const [listingShift, setListingShift] = useState<Shift | null>(null);
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -54,7 +68,6 @@ export default function DashboardPage() {
     }
   }, [user, isLoading, router]);
 
-  // Ha az Admin nem tagja egyetlen cégnek sem, nyíljon meg automatikusan az Admin panel
   useEffect(() => {
     if (user?.isSystemAdmin && !activeCompany) {
       setShowAdminPanel(true);
@@ -70,26 +83,52 @@ export default function DashboardPage() {
     if (!user || !activeCompany || showAdminPanel) {
       setShifts([]);
       setMembers([]);
+      setMarketListings([]);
+      setMyListings([]);
+      setApprovalListings([]);
       return;
     }
 
     setIsFetching(true);
     try {
       const companyId = activeCompany.companyId;
-      const shiftData =
-        activeCompany.role === "Manager" && viewMode !== "my"
-          ? await getAllShifts(companyId)
-          : await getMyShifts(companyId);
+      const manager = activeCompany.role === "Manager";
 
-      setShifts(shiftData);
-      setNow(Date.now());
+      const tasks: Promise<void>[] = [];
 
-      if (activeCompany.role === "Manager") {
-        const memberList = await getCompanyMembers(companyId);
-        setMembers(memberList);
+      if (viewMode === "all" || viewMode === "my") {
+        tasks.push(
+          (manager && viewMode === "all"
+            ? getAllShifts(companyId)
+            : getMyShifts(companyId)
+          ).then((data) => {
+            setShifts(data);
+            setNow(Date.now());
+          })
+        );
+      }
+
+      if (viewMode === "market") {
+        tasks.push(
+          Promise.all([
+            getMarketListings(companyId),
+            getMyListings(companyId),
+          ]).then(([market, mine]) => {
+            setMarketListings(market);
+            setMyListings(mine);
+          })
+        );
+      }
+
+      if (manager) {
+        tasks.push(getCompanyMembers(companyId).then(setMembers));
+        tasks.push(getApprovalListings(companyId).then(setApprovalListings));
       } else {
         setMembers([]);
+        setApprovalListings([]);
       }
+
+      await Promise.all(tasks);
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -131,6 +170,12 @@ export default function DashboardPage() {
     }
   }
 
+  const pendingApprovalsCount = useMemo(
+    () =>
+      approvalListings.filter((l) => l.status === "PendingApproval").length,
+    [approvalListings]
+  );
+
   const stats = useMemo(() => {
     const upcoming =
       now === null
@@ -158,6 +203,17 @@ export default function DashboardPage() {
     );
   }
 
+  const pageTitle =
+    viewMode === "members"
+      ? "Csapat és tagfelvétel"
+      : viewMode === "market"
+        ? "Műszakbörze"
+        : viewMode === "approvals"
+          ? "Vezetői jóváhagyások"
+          : isManager && viewMode === "all"
+            ? "Csapatbeosztás"
+            : "Saját műszakjaim";
+
   return (
     <div className="min-h-screen pb-16">
       <header className="border-b border-zinc-800 bg-zinc-900/50">
@@ -181,7 +237,6 @@ export default function DashboardPage() {
               </button>
             )}
 
-            {/* Cégválasztó (csak ha vannak cégei és nem az Admin panelben áll) */}
             {user.companies.length > 0 && activeCompany && (
               <select
                 aria-label="Aktív cég kiválasztása"
@@ -272,17 +327,13 @@ export default function DashboardPage() {
                   {activeCompany.companyName}
                 </p>
                 <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">
-                  {viewMode === "members"
-                    ? "Csapat és tagfelvétel"
-                    : isManager && viewMode === "all"
-                      ? "Csapatbeosztás"
-                      : "Saját műszakjaim"}
+                  {pageTitle}
                 </h1>
               </div>
 
-              {isManager && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex flex-wrap rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-xs">
+                  {isManager && (
                     <button
                       onClick={() => setViewMode("all")}
                       className={`rounded-md px-3 py-1.5 font-medium transition ${
@@ -293,38 +344,77 @@ export default function DashboardPage() {
                     >
                       Beosztás
                     </button>
-                    <button
-                      onClick={() => setViewMode("my")}
-                      className={`rounded-md px-3 py-1.5 font-medium transition ${
-                        viewMode === "my"
-                          ? "bg-zinc-100 text-zinc-950"
-                          : "text-zinc-400 hover:text-zinc-100"
-                      }`}
-                    >
-                      Saját
-                    </button>
-                    <button
-                      onClick={() => setViewMode("members")}
-                      className={`rounded-md px-3 py-1.5 font-medium transition ${
-                        viewMode === "members"
-                          ? "bg-zinc-100 text-zinc-950"
-                          : "text-zinc-400 hover:text-zinc-100"
-                      }`}
-                    >
-                      Csapat ({members.length})
-                    </button>
-                  </div>
+                  )}
 
-                  {viewMode !== "members" && (
-                    <button
-                      onClick={() => setShowCreateModal(true)}
-                      className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200"
-                    >
-                      + Új műszak
-                    </button>
+                  <button
+                    onClick={() => setViewMode("my")}
+                    className={`rounded-md px-3 py-1.5 font-medium transition ${
+                      viewMode === "my"
+                        ? "bg-zinc-100 text-zinc-950"
+                        : "text-zinc-400 hover:text-zinc-100"
+                    }`}
+                  >
+                    {isManager ? "Saját" : "Saját műszakjaim"}
+                  </button>
+
+                  <button
+                    onClick={() => setViewMode("market")}
+                    className={`rounded-md px-3 py-1.5 font-medium transition ${
+                      viewMode === "market"
+                        ? "bg-zinc-100 text-zinc-950"
+                        : "text-zinc-400 hover:text-zinc-100"
+                    }`}
+                  >
+                    Műszakbörze
+                  </button>
+
+                  {isManager && (
+                    <>
+                      <button
+                        onClick={() => setViewMode("approvals")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
+                          viewMode === "approvals"
+                            ? "bg-zinc-100 text-zinc-950"
+                            : "text-zinc-400 hover:text-zinc-100"
+                        }`}
+                      >
+                        Jóváhagyások
+                        {pendingApprovalsCount > 0 && (
+                          <span
+                            className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                              viewMode === "approvals"
+                                ? "bg-zinc-950 text-amber-400"
+                                : "bg-amber-400 text-zinc-950"
+                            }`}
+                          >
+                            {pendingApprovalsCount}
+                          </span>
+                        )}
+                      </button>
+
+                      <button
+                        onClick={() => setViewMode("members")}
+                        className={`rounded-md px-3 py-1.5 font-medium transition ${
+                          viewMode === "members"
+                            ? "bg-zinc-100 text-zinc-950"
+                            : "text-zinc-400 hover:text-zinc-100"
+                        }`}
+                      >
+                        Csapat ({members.length})
+                      </button>
+                    </>
                   )}
                 </div>
-              )}
+
+                {isManager && (viewMode === "all" || viewMode === "my") && (
+                  <button
+                    onClick={() => setShowCreateModal(true)}
+                    className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200"
+                  >
+                    + Új műszak
+                  </button>
+                )}
+              </div>
             </div>
 
             {viewMode === "members" && isManager ? (
@@ -335,6 +425,26 @@ export default function DashboardPage() {
                   currentUserId={user.id}
                   members={members}
                   onUpdated={loadData}
+                />
+              </section>
+            ) : viewMode === "market" ? (
+              <section className="mt-6">
+                <MarketplacePanel
+                  companyId={activeCompany.companyId}
+                  currentUserId={user.id}
+                  marketListings={marketListings}
+                  myListings={myListings}
+                  isLoading={isFetching}
+                  onChanged={loadData}
+                />
+              </section>
+            ) : viewMode === "approvals" && isManager ? (
+              <section className="mt-6">
+                <ApprovalsPanel
+                  companyId={activeCompany.companyId}
+                  listings={approvalListings}
+                  isLoading={isFetching}
+                  onReviewed={loadData}
                 />
               </section>
             ) : (
@@ -407,6 +517,12 @@ export default function DashboardPage() {
                           shift.startTime,
                           shift.endTime
                         );
+                        const isMine = shift.userId === user.id;
+                        const isFuture =
+                          now !== null &&
+                          new Date(shift.startTime).getTime() > now;
+                        const canListForSale =
+                          isMine && isFuture && !shift.hasActiveListing;
 
                         return (
                           <div
@@ -435,6 +551,11 @@ export default function DashboardPage() {
                                   <span className="text-xs capitalize text-zinc-500">
                                     {dateInfo.weekday}
                                   </span>
+                                  {shift.hasActiveListing && (
+                                    <span className="rounded-full border border-amber-800/60 bg-amber-950/50 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                                      Eladás alatt
+                                    </span>
+                                  )}
                                 </div>
 
                                 <p className="mt-1 text-sm text-zinc-300">
@@ -461,16 +582,26 @@ export default function DashboardPage() {
                               </div>
                             </div>
 
-                            {isManager && (
-                              <div className="flex items-center justify-end gap-2">
+                            <div className="flex items-center justify-end gap-2">
+                              {canListForSale && (
+                                <button
+                                  type="button"
+                                  onClick={() => setListingShift(shift)}
+                                  className="rounded-lg border border-sky-800/60 bg-sky-950/40 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-950/80"
+                                >
+                                  Eladásra feladom
+                                </button>
+                              )}
+
+                              {isManager && (
                                 <button
                                   onClick={() => handleDelete(shift)}
                                   className="rounded-lg border border-red-900/50 px-3 py-1.5 text-xs font-medium text-red-300 transition hover:bg-red-950/60"
                                 >
                                   Törlés
                                 </button>
-                              </div>
-                            )}
+                              )}
+                            </div>
                           </div>
                         );
                       })}
@@ -488,6 +619,15 @@ export default function DashboardPage() {
           companyId={activeCompany.companyId}
           members={members}
           onClose={() => setShowCreateModal(false)}
+          onCreated={loadData}
+        />
+      )}
+
+      {listingShift && activeCompany && (
+        <CreateListingModal
+          companyId={activeCompany.companyId}
+          shift={listingShift}
+          onClose={() => setListingShift(null)}
           onCreated={loadData}
         />
       )}

@@ -47,15 +47,13 @@ public class ShiftsController : ControllerBase
         if (to.HasValue)
             query = query.Where(s => s.StartTime <= to.Value.ToUniversalTime());
 
-        var shifts = await query
-            .OrderBy(s => s.StartTime)
-            .Select(s => ToDto(s))
-            .ToListAsync();
+        var activeListingShiftIds = await GetActiveListingShiftIdsAsync(companyId);
+        var rawShifts = await query.OrderBy(s => s.StartTime).ToListAsync();
 
-        return Ok(shifts);
+        return Ok(rawShifts.Select(s => ToDto(s, activeListingShiftIds.Contains(s.Id))).ToList());
     }
 
-    // Teljes csapatbeosztás az adott cégben (Admin)
+    // Teljes csapatbeosztás az adott cégben (Vezető)
     [HttpGet]
     public async Task<ActionResult<List<ShiftDto>>> GetAllShifts(
         int companyId,
@@ -79,15 +77,13 @@ public class ShiftsController : ControllerBase
         if (to.HasValue)
             query = query.Where(s => s.StartTime <= to.Value.ToUniversalTime());
 
-        var shifts = await query
-            .OrderBy(s => s.StartTime)
-            .Select(s => ToDto(s))
-            .ToListAsync();
+        var activeListingShiftIds = await GetActiveListingShiftIdsAsync(companyId);
+        var rawShifts = await query.OrderBy(s => s.StartTime).ToListAsync();
 
-        return Ok(shifts);
+        return Ok(rawShifts.Select(s => ToDto(s, activeListingShiftIds.Contains(s.Id))).ToList());
     }
 
-    // Új műszak létrehozása az adott cégben (Admin)
+    // Új műszak létrehozása az adott cégben (Vezető)
     [HttpPost]
     public async Task<ActionResult<ShiftDto>> CreateShift(int companyId, CreateShiftRequest request)
     {
@@ -147,7 +143,7 @@ public class ShiftsController : ControllerBase
         return Created($"/api/companies/{companyId}/shifts/{shift.Id}", ToDto(shift));
     }
 
-    // Műszak módosítása az adott cégben (Admin)
+    // Műszak módosítása az adott cégben (Vezető)
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ShiftDto>> UpdateShift(int companyId, int id, UpdateShiftRequest request)
     {
@@ -160,6 +156,13 @@ public class ShiftsController : ControllerBase
         var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id && s.CompanyId == companyId);
         if (shift is null)
             return NotFound(new { message = "A műszak nem található ebben a cégben." });
+
+        var hasActiveListing = await _db.ShiftListings.AnyAsync(l =>
+            l.ShiftId == id &&
+            (l.Status == ShiftListingStatus.Open || l.Status == ShiftListingStatus.PendingApproval));
+
+        if (hasActiveListing)
+            return Conflict(new { message = "A műszakon aktív eladási hirdetés van. Előbb bíráld el vagy töröld a hirdetést." });
 
         var startUtc = request.StartTime.ToUniversalTime();
         var endUtc = request.EndTime.ToUniversalTime();
@@ -207,7 +210,7 @@ public class ShiftsController : ControllerBase
         return Ok(ToDto(shift));
     }
 
-    // Műszak törlése az adott cégben (Admin)
+    // Műszak törlése az adott cégben (Vezető)
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteShift(int companyId, int id)
     {
@@ -227,7 +230,21 @@ public class ShiftsController : ControllerBase
         return NoContent();
     }
 
-    private static ShiftDto ToDto(Shift s) => new(
+    private async Task<HashSet<int>> GetActiveListingShiftIdsAsync(int companyId)
+    {
+        var ids = await _db.ShiftListings
+            .AsNoTracking()
+            .Where(l =>
+                l.CompanyId == companyId &&
+                (l.Status == ShiftListingStatus.Open || l.Status == ShiftListingStatus.PendingApproval))
+            .Select(l => l.ShiftId)
+            .Distinct()
+            .ToListAsync();
+
+        return ids.ToHashSet();
+    }
+
+    private static ShiftDto ToDto(Shift s, bool hasActiveListing = false) => new(
         s.Id,
         s.CompanyId,
         s.UserId,
@@ -235,6 +252,7 @@ public class ShiftsController : ControllerBase
         s.StartTime,
         s.EndTime,
         s.Position,
-        s.Notes
+        s.Notes,
+        hasActiveListing
     );
 }

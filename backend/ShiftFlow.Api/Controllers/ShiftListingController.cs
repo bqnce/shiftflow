@@ -1,0 +1,396 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using ShiftFlow.Api.Data;
+using ShiftFlow.Api.DTOs;
+using ShiftFlow.Api.Models;
+using ShiftFlow.Api.Services;
+
+namespace ShiftFlow.Api.Controllers;
+
+[ApiController]
+[Route("api/companies/{companyId:int}/listings")]
+[Authorize]
+public class ShiftListingsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly CompanyAccessService _access;
+
+    public ShiftListingsController(AppDbContext db, CompanyAccessService access)
+    {
+        _db = db;
+        _access = access;
+    }
+
+    // 1. Műszakbörze: nyitott (elvihető) eladó műszakok a cégben
+    [HttpGet("market")]
+    public async Task<ActionResult<List<ShiftListingDto>>> GetMarketListings(int companyId)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (await _access.GetActiveMembershipAsync(userId, companyId) is null)
+            return Forbid();
+
+        var now = DateTimeOffset.UtcNow;
+
+        var listings = await BaseQuery(companyId)
+            .Where(l => l.Status == ShiftListingStatus.Open && l.OfferStartTime > now)
+            .OrderBy(l => l.OfferStartTime)
+            .ToListAsync();
+
+        return Ok(listings.Select(ToDto).ToList());
+    }
+
+    // 2. Saját eladásaim és általam elvitt műszakok (minden státusz)
+    [HttpGet("my")]
+    public async Task<ActionResult<List<ShiftListingDto>>> GetMyListings(int companyId)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (await _access.GetActiveMembershipAsync(userId, companyId) is null)
+            return Forbid();
+
+        var listings = await BaseQuery(companyId)
+            .Where(l => l.SellerUserId == userId || l.BuyerUserId == userId)
+            .OrderByDescending(l => l.CreatedAt)
+            .ToListAsync();
+
+        return Ok(listings.Select(ToDto).ToList());
+    }
+
+    // 3. Vezetői jóváhagyási lista (PendingApproval elöl + korábbi elbíráltak naplója)
+    [HttpGet("approvals")]
+    public async Task<ActionResult<List<ShiftListingDto>>> GetApprovals(int companyId)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsManagerAsync(userId, companyId))
+            return Forbid();
+
+        var listings = await BaseQuery(companyId)
+            .Where(l =>
+                l.Status == ShiftListingStatus.PendingApproval ||
+                l.Status == ShiftListingStatus.Approved ||
+                l.Status == ShiftListingStatus.Rejected)
+            .OrderBy(l => l.Status == ShiftListingStatus.PendingApproval ? 0 : 1)
+            .ThenByDescending(l => l.ClaimedAt ?? l.CreatedAt)
+            .ToListAsync();
+
+        return Ok(listings.Select(ToDto).ToList());
+    }
+
+    // 4. Saját műszak (egész vagy >=3 órás rész) feladása eladásra
+    [HttpPost]
+    public async Task<ActionResult<ShiftListingDto>> CreateListing(
+        int companyId,
+        CreateShiftListingRequest request)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (await _access.GetActiveMembershipAsync(userId, companyId) is null)
+            return Forbid();
+
+        var shift = await _db.Shifts
+            .Include(s => s.User)
+            .SingleOrDefaultAsync(s => s.Id == request.ShiftId && s.CompanyId == companyId);
+
+        if (shift is null)
+            return NotFound(new { message = "A műszak nem található ebben a cégben." });
+
+        if (shift.UserId != userId)
+            return Forbid();
+
+        var alreadyListed = await _db.ShiftListings.AnyAsync(l =>
+            l.ShiftId == shift.Id &&
+            (l.Status == ShiftListingStatus.Open || l.Status == ShiftListingStatus.PendingApproval));
+
+        if (alreadyListed)
+            return Conflict(new { message = "Erre a műszakra már van aktív eladási hirdetésed." });
+
+        var offerStart = (request.OfferStartTime ?? shift.StartTime).ToUniversalTime();
+        var offerEnd = (request.OfferEndTime ?? shift.EndTime).ToUniversalTime();
+
+        var (isValid, error) = ShiftListingRules.ValidateOfferRange(
+            shift.StartTime.ToUniversalTime(),
+            shift.EndTime.ToUniversalTime(),
+            offerStart,
+            offerEnd,
+            DateTimeOffset.UtcNow);
+
+        if (!isValid)
+            return BadRequest(new { message = error });
+
+        var listing = new ShiftListing
+        {
+            CompanyId = companyId,
+            ShiftId = shift.Id,
+            SellerUserId = userId,
+            OfferStartTime = offerStart,
+            OfferEndTime = offerEnd,
+            Status = ShiftListingStatus.Open,
+            SellerNote = string.IsNullOrWhiteSpace(request.SellerNote) ? null : request.SellerNote.Trim()
+        };
+
+        _db.ShiftListings.Add(listing);
+        await _db.SaveChangesAsync();
+
+        var created = await BaseQuery(companyId).SingleAsync(l => l.Id == listing.Id);
+        return Created($"/api/companies/{companyId}/listings/{listing.Id}", ToDto(created));
+    }
+
+    // 5. Eladó visszavonja a még nyitott hirdetését
+    [HttpPost("{listingId:int}/cancel")]
+    public async Task<ActionResult<ShiftListingDto>> CancelListing(int companyId, int listingId)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (await _access.GetActiveMembershipAsync(userId, companyId) is null)
+            return Forbid();
+
+        var listing = await _db.ShiftListings
+            .SingleOrDefaultAsync(l => l.Id == listingId && l.CompanyId == companyId);
+
+        if (listing is null)
+            return NotFound(new { message = "A hirdetés nem található." });
+
+        if (listing.SellerUserId != userId)
+            return Forbid();
+
+        if (listing.Status != ShiftListingStatus.Open)
+            return Conflict(new { message = "Csak még el nem vitt (nyitott) hirdetés vonható vissza." });
+
+        listing.Status = ShiftListingStatus.Cancelled;
+        await _db.SaveChangesAsync();
+
+        var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
+        return Ok(ToDto(updated));
+    }
+
+    // 6. Másik dolgozó elviszi (igényli) a műszakot -> PendingApproval
+    [HttpPost("{listingId:int}/claim")]
+    public async Task<ActionResult<ShiftListingDto>> ClaimListing(int companyId, int listingId)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (await _access.GetActiveMembershipAsync(userId, companyId) is null)
+            return Forbid();
+
+        var listing = await _db.ShiftListings
+            .Include(l => l.Shift)
+            .SingleOrDefaultAsync(l => l.Id == listingId && l.CompanyId == companyId);
+
+        if (listing is null)
+            return NotFound(new { message = "A hirdetés nem található." });
+
+        if (listing.Status != ShiftListingStatus.Open)
+            return Conflict(new { message = "Ezt a műszakot már elvitték vagy visszavonták." });
+
+        if (listing.SellerUserId == userId)
+            return BadRequest(new { message = "A saját meghirdetett műszakodat nem viheted el." });
+
+        if (listing.OfferStartTime <= DateTimeOffset.UtcNow)
+            return BadRequest(new { message = "Ez a műszakrész már elkezdődött, nem vihető el." });
+
+        // Ütközésvizsgálat a vevő saját műszakjaival a cégben
+        var hasOverlap = await _db.Shifts.AnyAsync(s =>
+            s.CompanyId == companyId &&
+            s.UserId == userId &&
+            s.StartTime < listing.OfferEndTime &&
+            listing.OfferStartTime < s.EndTime);
+
+        if (hasOverlap)
+            return Conflict(new { message = "Ebben az idősávban már van saját műszakod ebben a cégben." });
+
+        listing.BuyerUserId = userId;
+        listing.Status = ShiftListingStatus.PendingApproval;
+        listing.ClaimedAt = DateTimeOffset.UtcNow;
+
+        await _db.SaveChangesAsync();
+
+        var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
+        return Ok(ToDto(updated));
+    }
+
+    // 7. Vezető jóváhagyja -> tranzakcióban megtörténik a valós műszak átírás / felbontás
+    [HttpPost("{listingId:int}/approve")]
+    public async Task<ActionResult<ShiftListingDto>> ApproveListing(
+        int companyId,
+        int listingId,
+        [FromBody] ReviewShiftListingRequest? request)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsManagerAsync(userId, companyId))
+            return Forbid();
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+
+        var listing = await _db.ShiftListings
+            .Include(l => l.Shift)
+            .SingleOrDefaultAsync(l => l.Id == listingId && l.CompanyId == companyId);
+
+        if (listing is null)
+            return NotFound(new { message = "A hirdetés nem található." });
+
+        if (listing.Status != ShiftListingStatus.PendingApproval || !listing.BuyerUserId.HasValue)
+            return Conflict(new { message = "Csak jóváhagyásra váró műszakeladás hagyható jóvá." });
+
+        var shift = listing.Shift;
+        if (shift.UserId != listing.SellerUserId)
+            return Conflict(new { message = "Az eredeti műszak időközben már nem az eladó nevén van." });
+
+        // Vevő tagságának és átfedésének újraellenőrzése jóváhagyáskor
+        var buyerActive = await _db.CompanyMemberships.AnyAsync(m =>
+            m.CompanyId == companyId &&
+            m.UserId == listing.BuyerUserId.Value &&
+            m.IsActive &&
+            m.User.IsActive);
+
+        if (!buyerActive)
+            return Conflict(new { message = "A vevő már nem aktív tagja ennek a cégnek." });
+
+        var buyerOverlap = await _db.Shifts.AnyAsync(s =>
+            s.CompanyId == companyId &&
+            s.UserId == listing.BuyerUserId.Value &&
+            s.StartTime < listing.OfferEndTime &&
+            listing.OfferStartTime < s.EndTime);
+
+        if (buyerOverlap)
+            return Conflict(new { message = "A vevőnek időközben átfedő műszakja lett ebben az idősávban." });
+
+        // Műszak tényleges átírása / felbontása
+        var plan = ShiftListingRules.ComputeSplitPlan(
+            shift.StartTime.ToUniversalTime(),
+            shift.EndTime.ToUniversalTime(),
+            listing.OfferStartTime.ToUniversalTime(),
+            listing.OfferEndTime.ToUniversalTime());
+
+        if (plan.IsFullTransfer)
+        {
+            shift.UserId = listing.BuyerUserId.Value;
+        }
+        else
+        {
+            // Az eredeti műszak rekord marad az eladó első megmaradó szelete
+            if (plan.SellerBefore is not null)
+            {
+                shift.StartTime = plan.SellerBefore.Start;
+                shift.EndTime = plan.SellerBefore.End;
+
+                // Ha a közepét adta el, az utána maradó szelet új Shiftként kerül vissza az eladóhoz
+                if (plan.SellerAfter is not null)
+                {
+                    _db.Shifts.Add(new Shift
+                    {
+                        CompanyId = companyId,
+                        UserId = listing.SellerUserId,
+                        StartTime = plan.SellerAfter.Start,
+                        EndTime = plan.SellerAfter.End,
+                        Position = shift.Position,
+                        Notes = shift.Notes
+                    });
+                }
+            }
+            else if (plan.SellerAfter is not null)
+            {
+                // A műszak elejét adta el -> az eredeti Shift marad a hátsó rész
+                shift.StartTime = plan.SellerAfter.Start;
+                shift.EndTime = plan.SellerAfter.End;
+            }
+
+            // A vevő megkapja a megvásárolt szeletet új Shift rekordként
+            _db.Shifts.Add(new Shift
+            {
+                CompanyId = companyId,
+                UserId = listing.BuyerUserId.Value,
+                StartTime = plan.BuyerSegment.Start,
+                EndTime = plan.BuyerSegment.End,
+                Position = shift.Position,
+                Notes = shift.Notes
+            });
+        }
+
+        listing.Status = ShiftListingStatus.Approved;
+        listing.ReviewedByUserId = userId;
+        listing.ReviewNote = string.IsNullOrWhiteSpace(request?.ReviewNote) ? null : request.ReviewNote.Trim();
+        listing.ReviewedAt = DateTimeOffset.UtcNow;
+
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
+        return Ok(ToDto(updated));
+    }
+
+    // 8. Vezető elutasítja -> eredeti műszak változatlanul az eladónál marad
+    [HttpPost("{listingId:int}/reject")]
+    public async Task<ActionResult<ShiftListingDto>> RejectListing(
+        int companyId,
+        int listingId,
+        [FromBody] ReviewShiftListingRequest? request)
+    {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsManagerAsync(userId, companyId))
+            return Forbid();
+
+        var listing = await _db.ShiftListings
+            .SingleOrDefaultAsync(l => l.Id == listingId && l.CompanyId == companyId);
+
+        if (listing is null)
+            return NotFound(new { message = "A hirdetés nem található." });
+
+        if (listing.Status != ShiftListingStatus.PendingApproval)
+            return Conflict(new { message = "Csak jóváhagyásra váró műszakeladás utasítható el." });
+
+        listing.Status = ShiftListingStatus.Rejected;
+        listing.ReviewedByUserId = userId;
+        listing.ReviewNote = string.IsNullOrWhiteSpace(request?.ReviewNote) ? null : request.ReviewNote.Trim();
+        listing.ReviewedAt = DateTimeOffset.UtcNow;
+
+        await _db.SaveChangesAsync();
+
+        var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
+        return Ok(ToDto(updated));
+    }
+
+    private IQueryable<ShiftListing> BaseQuery(int companyId) =>
+        _db.ShiftListings
+            .AsNoTracking()
+            .Include(l => l.Shift)
+            .Include(l => l.SellerUser)
+            .Include(l => l.BuyerUser)
+            .Include(l => l.ReviewedByUser)
+            .Where(l => l.CompanyId == companyId);
+
+    private static ShiftListingDto ToDto(ShiftListing l) => new(
+        l.Id,
+        l.CompanyId,
+        l.ShiftId,
+        l.Shift.Position,
+        l.Shift.StartTime,
+        l.Shift.EndTime,
+        l.OfferStartTime,
+        l.OfferEndTime,
+        IsPartial: l.OfferStartTime > l.Shift.StartTime || l.OfferEndTime < l.Shift.EndTime,
+        l.SellerUserId,
+        l.SellerUser.FullName,
+        l.BuyerUserId,
+        l.BuyerUser?.FullName,
+        l.Status.ToString(),
+        l.SellerNote,
+        l.ReviewNote,
+        l.ReviewedByUser?.FullName,
+        l.CreatedAt,
+        l.ClaimedAt,
+        l.ReviewedAt
+    );
+}

@@ -9,6 +9,7 @@ export interface Shift {
   endTime: string;
   position: string;
   notes: string | null;
+  hasActiveListing: boolean;
 }
 
 export interface CreateShiftPayload {

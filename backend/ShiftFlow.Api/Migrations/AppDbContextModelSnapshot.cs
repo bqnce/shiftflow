@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218203804_AddSystemAdminAndManagerRole";
+    public override string LastMigrationId => "20261218212945_AddShiftListings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -132,6 +132,72 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Shifts");
             });
 
+        modelBuilder.Entity("ShiftFlow.Api.Models.ShiftListing", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int?>("BuyerUserId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset?>("ClaimedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("CompanyId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("OfferEndTime")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("OfferStartTime")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ReviewNote")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<DateTimeOffset?>("ReviewedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("ReviewedByUserId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("SellerNote")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<int>("SellerUserId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("ShiftId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(25)
+                    .HasColumnType("character varying(25)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BuyerUserId");
+
+                b.HasIndex("ReviewedByUserId");
+
+                b.HasIndex("SellerUserId");
+
+                b.HasIndex("CompanyId", "Status");
+
+                b.HasIndex("ShiftId", "Status");
+
+                b.ToTable("ShiftListings");
+            });
+
         modelBuilder.Entity("ShiftFlow.Api.Models.User", b =>
             {
                 var id = b.Property<int>("Id")
@@ -206,6 +272,47 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Company");
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("ShiftFlow.Api.Models.ShiftListing", b =>
+            {
+                b.HasOne("ShiftFlow.Api.Models.User", "BuyerUser")
+                    .WithMany()
+                    .HasForeignKey("BuyerUserId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("ShiftFlow.Api.Models.Company", "Company")
+                    .WithMany()
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("ShiftFlow.Api.Models.User", "ReviewedByUser")
+                    .WithMany()
+                    .HasForeignKey("ReviewedByUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("ShiftFlow.Api.Models.User", "SellerUser")
+                    .WithMany()
+                    .HasForeignKey("SellerUserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ShiftFlow.Api.Models.Shift", "Shift")
+                    .WithMany()
+                    .HasForeignKey("ShiftId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("BuyerUser");
+
+                b.Navigation("Company");
+
+                b.Navigation("ReviewedByUser");
+
+                b.Navigation("SellerUser");
+
+                b.Navigation("Shift");
             });
 
         modelBuilder.Entity("ShiftFlow.Api.Models.Company", b =>

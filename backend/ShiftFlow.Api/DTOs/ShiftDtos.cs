@@ -30,5 +30,6 @@ public record ShiftDto(
     DateTimeOffset StartTime,
     DateTimeOffset EndTime,
     string Position,
-    string? Notes
+    string? Notes,
+    bool HasActiveListing = false
 );

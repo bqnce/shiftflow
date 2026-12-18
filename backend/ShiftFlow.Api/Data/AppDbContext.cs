@@ -11,6 +11,7 @@ public class AppDbContext : DbContext
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<CompanyMembership> CompanyMemberships => Set<CompanyMembership>();
     public DbSet<Shift> Shifts => Set<Shift>();
+    public DbSet<ShiftListing> ShiftListings => Set<ShiftListing>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -66,6 +67,45 @@ public class AppDbContext : DbContext
                   .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(s => new { s.CompanyId, s.UserId, s.StartTime, s.EndTime });
+        });
+
+        modelBuilder.Entity<ShiftListing>(entity =>
+        {
+            entity.Property(l => l.Status)
+                  .HasConversion<string>()
+                  .HasMaxLength(25)
+                  .IsRequired();
+
+            entity.Property(l => l.SellerNote).HasMaxLength(300);
+            entity.Property(l => l.ReviewNote).HasMaxLength(300);
+
+            entity.HasOne(l => l.Company)
+                  .WithMany()
+                  .HasForeignKey(l => l.CompanyId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(l => l.Shift)
+                  .WithMany()
+                  .HasForeignKey(l => l.ShiftId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(l => l.SellerUser)
+                  .WithMany()
+                  .HasForeignKey(l => l.SellerUserId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(l => l.BuyerUser)
+                  .WithMany()
+                  .HasForeignKey(l => l.BuyerUserId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(l => l.ReviewedByUser)
+                  .WithMany()
+                  .HasForeignKey(l => l.ReviewedByUserId)
+                  .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(l => new { l.CompanyId, l.Status });
+            entity.HasIndex(l => new { l.ShiftId, l.Status });
         });
     }
 }
