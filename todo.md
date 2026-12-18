@@ -1,0 +1,5 @@
+- egy cégen belül, ha az admin a vezető is, akkor másnak is tudjon vezető rangot adni
+- egy vezető a műszakoknál tudjon szűrni hónapra, hétre, és emberre is.
+- egy vezető egy cégen belül a műszakokat táblázatban lássa.
+- landing page
+- boardui, lucide-react
