@@ -28,6 +28,18 @@ public class LoginRequest
     public string Password { get; set; } = string.Empty;
 }
 
-public record UserDto(int Id, string FullName, string Email, string Role);
+public record UserCompanyDto(
+    int CompanyId,
+    string CompanyName,
+    string Role,
+    string? InviteCode
+);
+
+public record UserDto(
+    int Id,
+    string FullName,
+    string Email,
+    List<UserCompanyDto> Companies
+);
 
 public record AuthResponse(string Token, UserDto User);

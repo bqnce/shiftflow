@@ -24,18 +24,11 @@ public class UpdateShiftRequest : CreateShiftRequest { }
 
 public record ShiftDto(
     int Id,
+    int CompanyId,
     int? UserId,
     string? UserFullName,
     DateTimeOffset StartTime,
     DateTimeOffset EndTime,
     string Position,
     string? Notes
-);
-
-public record EmployeeSummaryDto(
-    int Id,
-    string FullName,
-    string Email,
-    string Role,
-    bool IsActive
 );

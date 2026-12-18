@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216124322_AddShiftsTable";
+    public override string LastMigrationId => "20261218175032_AddMultiTenancy";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,70 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+        modelBuilder.Entity("ShiftFlow.Api.Models.Company", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("InviteCode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("InviteCode")
+                    .IsUnique();
+
+                b.ToTable("Companies");
+            });
+
+        modelBuilder.Entity("ShiftFlow.Api.Models.CompanyMembership", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("CompanyId")
+                    .HasColumnType("integer");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset>("JoinedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<int>("UserId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CompanyId");
+
+                b.HasIndex("UserId", "CompanyId")
+                    .IsUnique();
+
+                b.ToTable("CompanyMemberships");
+            });
+
         modelBuilder.Entity("ShiftFlow.Api.Models.Shift", b =>
             {
                 var id = b.Property<int>("Id")
@@ -34,6 +98,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("CompanyId")
+                    .HasColumnType("integer");
 
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
@@ -58,7 +125,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("UserId", "StartTime", "EndTime");
+                b.HasIndex("UserId");
+
+                b.HasIndex("CompanyId", "UserId", "StartTime", "EndTime");
 
                 b.ToTable("Shifts");
             });
@@ -91,11 +160,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
-                b.Property<string>("Role")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
-
                 b.HasKey("Id");
 
                 b.HasIndex("Email")
@@ -104,14 +168,53 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Users");
             });
 
+        modelBuilder.Entity("ShiftFlow.Api.Models.CompanyMembership", b =>
+            {
+                b.HasOne("ShiftFlow.Api.Models.Company", "Company")
+                    .WithMany("Memberships")
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("ShiftFlow.Api.Models.User", "User")
+                    .WithMany("Memberships")
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Company");
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("ShiftFlow.Api.Models.Shift", b =>
             {
+                b.HasOne("ShiftFlow.Api.Models.Company", "Company")
+                    .WithMany("Shifts")
+                    .HasForeignKey("CompanyId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.HasOne("ShiftFlow.Api.Models.User", "User")
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.Navigation("Company");
+
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("ShiftFlow.Api.Models.Company", b =>
+            {
+                b.Navigation("Memberships");
+
+                b.Navigation("Shifts");
+            });
+
+        modelBuilder.Entity("ShiftFlow.Api.Models.User", b =>
+            {
+                b.Navigation("Memberships");
             });
 #pragma warning restore 612, 618
     }

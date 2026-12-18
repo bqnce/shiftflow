@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +35,6 @@ public class AuthController : ControllerBase
             FullName = request.FullName.Trim(),
             Email = normalizedEmail,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
-            Role = UserRole.Employee,
             IsActive = true
         };
 
@@ -52,12 +50,16 @@ public class AuthController : ControllerBase
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
-        var user = await _db.Users.SingleOrDefaultAsync(u => u.Email == normalizedEmail);
+        var user = await _db.Users
+            .Include(u => u.Memberships.Where(m => m.IsActive))
+                .ThenInclude(m => m.Company)
+            .SingleOrDefaultAsync(u => u.Email == normalizedEmail);
+
         if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
             return Unauthorized(new { message = "Hibás e-mail cím vagy jelszó." });
 
         if (!user.IsActive)
-            return Unauthorized(new { message = "A fiók inaktív. Keresd a műszakvezetőt." });
+            return Unauthorized(new { message = "A fiók inaktív." });
 
         var token = _jwt.GenerateToken(user);
         return Ok(new AuthResponse(token, ToDto(user)));
@@ -67,16 +69,32 @@ public class AuthController : ControllerBase
     [HttpGet("me")]
     public async Task<ActionResult<UserDto>> Me()
     {
-        var idClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(idClaim, out var userId))
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        var user = await _db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId);
+        var user = await _db.Users
+            .AsNoTracking()
+            .Include(u => u.Memberships.Where(m => m.IsActive))
+                .ThenInclude(m => m.Company)
+            .SingleOrDefaultAsync(u => u.Id == userId);
+
         if (user is null || !user.IsActive)
             return Unauthorized();
 
         return Ok(ToDto(user));
     }
 
-    private static UserDto ToDto(User u) => new(u.Id, u.FullName, u.Email, u.Role.ToString());
+    private static UserDto ToDto(User u) => new(
+        u.Id,
+        u.FullName,
+        u.Email,
+        u.Memberships
+            .OrderBy(m => m.Company.Name)
+            .Select(m => new UserCompanyDto(
+                m.CompanyId,
+                m.Company.Name,
+                m.Role.ToString(),
+                m.Role == CompanyRole.Admin ? m.Company.InviteCode : null))
+            .ToList()
+    );
 }

@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,31 +9,37 @@ using ShiftFlow.Api.Services;
 namespace ShiftFlow.Api.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/companies/{companyId:int}/shifts")]
 [Authorize]
 public class ShiftsController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly CompanyAccessService _access;
 
-    public ShiftsController(AppDbContext db)
+    public ShiftsController(AppDbContext db, CompanyAccessService access)
     {
         _db = db;
+        _access = access;
     }
 
-    // Bejelentkezett dolgozó saját műszakjai
+    // Saját műszakok az adott cégben
     [HttpGet("my")]
     public async Task<ActionResult<List<ShiftDto>>> GetMyShifts(
+        int companyId,
         [FromQuery] DateTimeOffset? from,
         [FromQuery] DateTimeOffset? to)
     {
-        var idClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(idClaim, out var userId))
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
+        var membership = await _access.GetActiveMembershipAsync(userId, companyId);
+        if (membership is null)
+            return Forbid();
+
         var query = _db.Shifts
             .AsNoTracking()
             .Include(s => s.User)
-            .Where(s => s.UserId == userId);
+            .Where(s => s.CompanyId == companyId && s.UserId == userId);
 
         if (from.HasValue)
             query = query.Where(s => s.EndTime >= from.Value.ToUniversalTime());
@@ -50,17 +55,23 @@ public class ShiftsController : ControllerBase
         return Ok(shifts);
     }
 
-    // Teljes beosztás (Admin)
+    // Teljes csapatbeosztás az adott cégben (Admin)
     [HttpGet]
-    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<List<ShiftDto>>> GetAllShifts(
+        int companyId,
         [FromQuery] DateTimeOffset? from,
         [FromQuery] DateTimeOffset? to)
     {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsAdminAsync(userId, companyId))
+            return Forbid();
+
         var query = _db.Shifts
             .AsNoTracking()
             .Include(s => s.User)
-            .AsQueryable();
+            .Where(s => s.CompanyId == companyId);
 
         if (from.HasValue)
             query = query.Where(s => s.EndTime >= from.Value.ToUniversalTime());
@@ -76,11 +87,16 @@ public class ShiftsController : ControllerBase
         return Ok(shifts);
     }
 
-    // Új műszak létrehozása (Admin)
+    // Új műszak létrehozása az adott cégben (Admin)
     [HttpPost]
-    [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<ShiftDto>> CreateShift(CreateShiftRequest request)
+    public async Task<ActionResult<ShiftDto>> CreateShift(int companyId, CreateShiftRequest request)
     {
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsAdminAsync(userId, companyId))
+            return Forbid();
+
         var startUtc = request.StartTime.ToUniversalTime();
         var endUtc = request.EndTime.ToUniversalTime();
 
@@ -91,21 +107,32 @@ public class ShiftsController : ControllerBase
         User? assignedUser = null;
         if (request.UserId.HasValue)
         {
-            assignedUser = await _db.Users.SingleOrDefaultAsync(u => u.Id == request.UserId.Value);
-            if (assignedUser is null || !assignedUser.IsActive)
-                return BadRequest(new { message = "A kiválasztott dolgozó nem található vagy inaktív." });
+            var targetMembership = await _db.CompanyMemberships
+                .Include(m => m.User)
+                .SingleOrDefaultAsync(m =>
+                    m.CompanyId == companyId &&
+                    m.UserId == request.UserId.Value &&
+                    m.IsActive &&
+                    m.User.IsActive);
+
+            if (targetMembership is null)
+                return BadRequest(new { message = "A kiválasztott dolgozó nem aktív tagja ennek a cégnek." });
+
+            assignedUser = targetMembership.User;
 
             var hasOverlap = await _db.Shifts.AnyAsync(s =>
+                s.CompanyId == companyId &&
                 s.UserId == request.UserId.Value &&
                 s.StartTime < endUtc &&
                 startUtc < s.EndTime);
 
             if (hasOverlap)
-                return Conflict(new { message = "A dolgozónak már van átfedő műszakja ebben az idősávban." });
+                return Conflict(new { message = "A dolgozónak már van átfedő műszakja ebben a cégben." });
         }
 
         var shift = new Shift
         {
+            CompanyId = companyId,
             UserId = request.UserId,
             StartTime = startUtc,
             EndTime = endUtc,
@@ -117,17 +144,22 @@ public class ShiftsController : ControllerBase
         await _db.SaveChangesAsync();
 
         shift.User = assignedUser;
-        return Created($"/api/shifts/{shift.Id}", ToDto(shift));
+        return Created($"/api/companies/{companyId}/shifts/{shift.Id}", ToDto(shift));
     }
 
-    // Műszak szerkesztése / átosztása (Admin)
+    // Műszak módosítása az adott cégben (Admin)
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "Admin")]
-    public async Task<ActionResult<ShiftDto>> UpdateShift(int id, UpdateShiftRequest request)
+    public async Task<ActionResult<ShiftDto>> UpdateShift(int companyId, int id, UpdateShiftRequest request)
     {
-        var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id);
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsAdminAsync(userId, companyId))
+            return Forbid();
+
+        var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id && s.CompanyId == companyId);
         if (shift is null)
-            return NotFound(new { message = "A műszak nem található." });
+            return NotFound(new { message = "A műszak nem található ebben a cégben." });
 
         var startUtc = request.StartTime.ToUniversalTime();
         var endUtc = request.EndTime.ToUniversalTime();
@@ -139,18 +171,28 @@ public class ShiftsController : ControllerBase
         User? assignedUser = null;
         if (request.UserId.HasValue)
         {
-            assignedUser = await _db.Users.SingleOrDefaultAsync(u => u.Id == request.UserId.Value);
-            if (assignedUser is null || !assignedUser.IsActive)
-                return BadRequest(new { message = "A kiválasztott dolgozó nem található vagy inaktív." });
+            var targetMembership = await _db.CompanyMemberships
+                .Include(m => m.User)
+                .SingleOrDefaultAsync(m =>
+                    m.CompanyId == companyId &&
+                    m.UserId == request.UserId.Value &&
+                    m.IsActive &&
+                    m.User.IsActive);
+
+            if (targetMembership is null)
+                return BadRequest(new { message = "A kiválasztott dolgozó nem aktív tagja ennek a cégnek." });
+
+            assignedUser = targetMembership.User;
 
             var hasOverlap = await _db.Shifts.AnyAsync(s =>
+                s.CompanyId == companyId &&
                 s.UserId == request.UserId.Value &&
                 s.Id != id &&
                 s.StartTime < endUtc &&
                 startUtc < s.EndTime);
 
             if (hasOverlap)
-                return Conflict(new { message = "A dolgozónak már van átfedő műszakja ebben az idősávban." });
+                return Conflict(new { message = "A dolgozónak már van átfedő műszakja ebben a cégben." });
         }
 
         shift.UserId = request.UserId;
@@ -165,14 +207,19 @@ public class ShiftsController : ControllerBase
         return Ok(ToDto(shift));
     }
 
-    // Műszak törlése (Admin)
+    // Műszak törlése az adott cégben (Admin)
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "Admin")]
-    public async Task<IActionResult> DeleteShift(int id)
+    public async Task<IActionResult> DeleteShift(int companyId, int id)
     {
-        var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id);
+        if (!CompanyAccessService.TryGetUserId(User, out var userId))
+            return Unauthorized();
+
+        if (!await _access.IsAdminAsync(userId, companyId))
+            return Forbid();
+
+        var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id && s.CompanyId == companyId);
         if (shift is null)
-            return NotFound(new { message = "A műszak nem található." });
+            return NotFound(new { message = "A műszak nem található ebben a cégben." });
 
         _db.Shifts.Remove(shift);
         await _db.SaveChangesAsync();
@@ -182,6 +229,7 @@ public class ShiftsController : ControllerBase
 
     private static ShiftDto ToDto(Shift s) => new(
         s.Id,
+        s.CompanyId,
         s.UserId,
         s.User?.FullName,
         s.StartTime,
