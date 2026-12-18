@@ -20,6 +20,13 @@ public class CompanyAccessService
         return int.TryParse(claim, out userId);
     }
 
+    public Task<bool> IsSystemAdminAsync(int userId)
+    {
+        return _db.Users
+            .AsNoTracking()
+            .AnyAsync(u => u.Id == userId && u.IsActive && u.IsSystemAdmin);
+    }
+
     public Task<CompanyMembership?> GetActiveMembershipAsync(int userId, int companyId)
     {
         return _db.CompanyMemberships
@@ -30,9 +37,9 @@ public class CompanyAccessService
                 m.IsActive);
     }
 
-    public async Task<bool> IsAdminAsync(int userId, int companyId)
+    public async Task<bool> IsManagerAsync(int userId, int companyId)
     {
         var membership = await GetActiveMembershipAsync(userId, companyId);
-        return membership is not null && membership.Role == CompanyRole.Admin;
+        return membership is not null && membership.Role == CompanyRole.Manager;
     }
 }

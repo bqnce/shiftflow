@@ -88,13 +88,14 @@ public class AuthController : ControllerBase
         u.Id,
         u.FullName,
         u.Email,
+        u.IsSystemAdmin,
         u.Memberships
             .OrderBy(m => m.Company.Name)
             .Select(m => new UserCompanyDto(
                 m.CompanyId,
                 m.Company.Name,
                 m.Role.ToString(),
-                m.Role == CompanyRole.Admin ? m.Company.InviteCode : null))
+                m.Role == CompanyRole.Manager ? m.Company.InviteCode : null))
             .ToList()
     );
 }

@@ -65,7 +65,7 @@ public class ShiftsController : ControllerBase
         if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        if (!await _access.IsAdminAsync(userId, companyId))
+        if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
 
         var query = _db.Shifts
@@ -94,7 +94,7 @@ public class ShiftsController : ControllerBase
         if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        if (!await _access.IsAdminAsync(userId, companyId))
+        if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
 
         var startUtc = request.StartTime.ToUniversalTime();
@@ -154,7 +154,7 @@ public class ShiftsController : ControllerBase
         if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        if (!await _access.IsAdminAsync(userId, companyId))
+        if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
 
         var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id && s.CompanyId == companyId);
@@ -214,7 +214,7 @@ public class ShiftsController : ControllerBase
         if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        if (!await _access.IsAdminAsync(userId, companyId))
+        if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
 
         var shift = await _db.Shifts.SingleOrDefaultAsync(s => s.Id == id && s.CompanyId == companyId);

@@ -1,6 +1,6 @@
 import { apiFetch } from "./api";
 
-export type CompanyRole = "Employee" | "Admin";
+export type CompanyRole = "Employee" | "Manager";
 
 export interface UserCompany {
   companyId: number;
@@ -18,15 +18,23 @@ export interface CompanyMember {
   joinedAt: string;
 }
 
-export function getMyCompanies() {
-  return apiFetch<UserCompany[]>("/api/companies");
+export interface AdminManagerSummary {
+  userId: number;
+  fullName: string;
+  email: string;
 }
 
-export function createCompany(name: string) {
-  return apiFetch<UserCompany>("/api/companies", {
-    method: "POST",
-    body: JSON.stringify({ name }),
-  });
+export interface AdminCompanySummary {
+  companyId: number;
+  name: string;
+  createdAt: string;
+  memberCount: number;
+  managers: AdminManagerSummary[];
+}
+
+// Dolgozói / Vezetői végpontok
+export function getMyCompanies() {
+  return apiFetch<UserCompany[]>("/api/companies");
 }
 
 export function joinCompany(inviteCode: string) {
@@ -40,16 +48,43 @@ export function getCompanyMembers(companyId: number) {
   return apiFetch<CompanyMember[]>(`/api/companies/${companyId}/members`);
 }
 
-export function updateMemberRole(
-  companyId: number,
-  memberUserId: number,
-  role: CompanyRole
-) {
-  return apiFetch<CompanyMember>(
-    `/api/companies/${companyId}/members/${memberUserId}/role`,
+export function addCompanyMemberByEmail(companyId: number, email: string) {
+  return apiFetch<CompanyMember>(`/api/companies/${companyId}/members`, {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+// Rendszer-Admin végpontok
+export function getAdminCompanies() {
+  return apiFetch<AdminCompanySummary[]>("/api/admin/companies");
+}
+
+export function adminCreateCompany(name: string, initialManagerEmail?: string) {
+  return apiFetch<AdminCompanySummary>("/api/admin/companies", {
+    method: "POST",
+    body: JSON.stringify({
+      name,
+      initialManagerEmail: initialManagerEmail?.trim() || null,
+    }),
+  });
+}
+
+export function adminAssignManager(companyId: number, email: string) {
+  return apiFetch<AdminManagerSummary>(
+    `/api/admin/companies/${companyId}/managers`,
     {
-      method: "PATCH",
-      body: JSON.stringify({ role }),
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }
+  );
+}
+
+export function adminRevokeManager(companyId: number, userId: number) {
+  return apiFetch<void>(
+    `/api/admin/companies/${companyId}/managers/${userId}`,
+    {
+      method: "DELETE",
     }
   );
 }

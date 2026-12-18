@@ -21,6 +21,7 @@ import {
 import { CreateShiftModal } from "@/components/CreateShiftModal";
 import { CompanyActionModal } from "@/components/CompanyActionModal";
 import { MembersPanel } from "@/components/MembersPanel";
+import { AdminPanel } from "@/components/AdminPanel";
 
 type ViewMode = "all" | "my" | "members";
 
@@ -35,16 +36,16 @@ export default function DashboardPage() {
   } = useAuth();
   const router = useRouter();
 
-  const isAdmin = activeCompany?.role === "Admin";
+  const isSystemAdmin = user?.isSystemAdmin ?? false;
+  const isManager = activeCompany?.role === "Manager";
 
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("my");
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [members, setMembers] = useState<CompanyMember[]>([]);
   const [isFetching, setIsFetching] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [companyModalTab, setCompanyModalTab] = useState<
-    "create" | "join" | null
-  >(null);
+  const [showJoinModal, setShowJoinModal] = useState(false);
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -53,14 +54,20 @@ export default function DashboardPage() {
     }
   }, [user, isLoading, router]);
 
-  // Cégváltáskor igazítsa a nézetet az adott cégben betöltött szerepkörhöz
+  // Ha az Admin nem tagja egyetlen cégnek sem, nyíljon meg automatikusan az Admin panel
+  useEffect(() => {
+    if (user?.isSystemAdmin && !activeCompany) {
+      setShowAdminPanel(true);
+    }
+  }, [user?.isSystemAdmin, activeCompany]);
+
   useEffect(() => {
     if (!activeCompany) return;
-    setViewMode(activeCompany.role === "Admin" ? "all" : "my");
+    setViewMode(activeCompany.role === "Manager" ? "all" : "my");
   }, [activeCompany?.companyId, activeCompany?.role]);
 
   const loadData = useCallback(async () => {
-    if (!user || !activeCompany) {
+    if (!user || !activeCompany || showAdminPanel) {
       setShifts([]);
       setMembers([]);
       return;
@@ -70,14 +77,14 @@ export default function DashboardPage() {
     try {
       const companyId = activeCompany.companyId;
       const shiftData =
-        activeCompany.role === "Admin" && viewMode !== "my"
+        activeCompany.role === "Manager" && viewMode !== "my"
           ? await getAllShifts(companyId)
           : await getMyShifts(companyId);
 
       setShifts(shiftData);
       setNow(Date.now());
 
-      if (activeCompany.role === "Admin") {
+      if (activeCompany.role === "Manager") {
         const memberList = await getCompanyMembers(companyId);
         setMembers(memberList);
       } else {
@@ -92,17 +99,18 @@ export default function DashboardPage() {
     } finally {
       setIsFetching(false);
     }
-  }, [user, activeCompany, viewMode]);
+  }, [user, activeCompany, viewMode, showAdminPanel]);
 
   useEffect(() => {
-    if (user && activeCompany) {
+    if (user && activeCompany && !showAdminPanel) {
       loadData();
     }
-  }, [user, activeCompany, loadData]);
+  }, [user, activeCompany, showAdminPanel, loadData]);
 
-  async function handleCompanyAdded(company: UserCompany) {
+  async function handleCompanyJoined(company: UserCompany) {
     await refreshUser();
     setActiveCompanyId(company.companyId);
+    setShowAdminPanel(false);
   }
 
   async function handleDelete(shift: Shift) {
@@ -159,42 +167,58 @@ export default function DashboardPage() {
               ShiftFlow
             </span>
 
-            {/* Workspace Switcher */}
-            {user.companies.length > 0 && activeCompany && (
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="Aktív cég kiválasztása"
-                  value={activeCompany.companyId}
-                  onChange={(e) => setActiveCompanyId(Number(e.target.value))}
-                  className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-100 outline-none focus:border-zinc-500"
-                >
-                  {user.companies.map((c) => (
-                    <option key={c.companyId} value={c.companyId}>
-                      {c.companyName} ({c.role === "Admin" ? "Admin" : "Dolgozó"})
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => setCompanyModalTab("create")}
-                  className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
-                  title="Új cég létrehozása vagy csatlakozás meghívókóddal"
-                >
-                  + Cég
-                </button>
-              </div>
+            {isSystemAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowAdminPanel((prev) => !prev)}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  showAdminPanel
+                    ? "bg-amber-400 text-zinc-950"
+                    : "border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-950/70"
+                }`}
+              >
+                {showAdminPanel ? "Admin panel (aktív)" : "Admin panel"}
+              </button>
             )}
 
-            {activeCompany && (
+            {/* Cégválasztó (csak ha vannak cégei és nem az Admin panelben áll) */}
+            {user.companies.length > 0 && activeCompany && (
+              <select
+                aria-label="Aktív cég kiválasztása"
+                value={activeCompany.companyId}
+                onChange={(e) => {
+                  setActiveCompanyId(Number(e.target.value));
+                  setShowAdminPanel(false);
+                }}
+                className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-100 outline-none focus:border-zinc-500"
+              >
+                {user.companies.map((c) => (
+                  <option key={c.companyId} value={c.companyId}>
+                    {c.companyName} ({c.role === "Manager" ? "Vezető" : "Dolgozó"})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {!isSystemAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowJoinModal(true)}
+                className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                + Csatlakozás kóddal
+              </button>
+            )}
+
+            {!showAdminPanel && activeCompany && (
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                  isAdmin
+                  isManager
                     ? "border border-emerald-800/60 bg-emerald-950/50 text-emerald-300"
                     : "border border-zinc-700 bg-zinc-800 text-zinc-300"
                 }`}
               >
-                {isAdmin ? "Admin" : "Dolgozó"}
+                {isManager ? "Vezető" : "Dolgozó"}
               </span>
             )}
           </div>
@@ -217,28 +241,24 @@ export default function DashboardPage() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-8">
-        {/* 0 céges állapot (új regisztrált felhasználó) */}
-        {!activeCompany ? (
+        {isSystemAdmin && showAdminPanel ? (
+          <AdminPanel onChanged={refreshUser} />
+        ) : !activeCompany ? (
           <section className="mx-auto mt-10 max-w-xl rounded-2xl border border-zinc-800 bg-zinc-900/60 p-8 text-center">
             <h1 className="text-2xl font-semibold tracking-tight">
               Üdv a ShiftFlow-ban, {user.fullName}!
             </h1>
             <p className="mt-2 text-sm text-zinc-400">
-              Még nem tartozol egyetlen céghez sem. Hozz létre egy új céget
-              vezetőként, vagy csatlakozz a csapatodhoz meghívókóddal.
+              Még nem tartozol egyetlen céghez sem. Add meg a cégvezetődnek a
+              regisztrált e-mail címedet (
+              <span className="font-mono text-zinc-200">{user.email}</span>),
+              hogy felvegyen a csapatba, vagy csatlakozz meghívókóddal.
             </p>
-            <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+            <div className="mt-6 flex justify-center">
               <button
                 type="button"
-                onClick={() => setCompanyModalTab("create")}
+                onClick={() => setShowJoinModal(true)}
                 className="rounded-lg bg-zinc-100 px-5 py-2.5 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200"
-              >
-                Új cég létrehozása
-              </button>
-              <button
-                type="button"
-                onClick={() => setCompanyModalTab("join")}
-                className="rounded-lg border border-zinc-700 px-5 py-2.5 text-sm font-medium text-zinc-100 transition hover:bg-zinc-800"
               >
                 Csatlakozás meghívókóddal
               </button>
@@ -253,14 +273,14 @@ export default function DashboardPage() {
                 </p>
                 <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">
                   {viewMode === "members"
-                    ? "Csapat és meghívókód"
-                    : isAdmin && viewMode === "all"
+                    ? "Csapat és tagfelvétel"
+                    : isManager && viewMode === "all"
                       ? "Csapatbeosztás"
                       : "Saját műszakjaim"}
                 </h1>
               </div>
 
-              {isAdmin && (
+              {isManager && (
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-xs">
                     <button
@@ -307,22 +327,18 @@ export default function DashboardPage() {
               )}
             </div>
 
-            {viewMode === "members" && isAdmin ? (
+            {viewMode === "members" && isManager ? (
               <section className="mt-6">
                 <MembersPanel
                   companyId={activeCompany.companyId}
                   inviteCode={activeCompany.inviteCode}
                   currentUserId={user.id}
                   members={members}
-                  onUpdated={async () => {
-                    await refreshUser();
-                    await loadData();
-                  }}
+                  onUpdated={loadData}
                 />
               </section>
             ) : (
               <>
-                {/* Statisztika kártyák */}
                 <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
                     <p className="text-xs text-zinc-400">Listázott műszakok</p>
@@ -339,7 +355,7 @@ export default function DashboardPage() {
                   </div>
 
                   <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-                    {isAdmin && viewMode === "all" ? (
+                    {isManager && viewMode === "all" ? (
                       <>
                         <p className="text-xs text-zinc-400">
                           Gazdátlan műszakok
@@ -367,7 +383,6 @@ export default function DashboardPage() {
                   </div>
                 </section>
 
-                {/* Műszaklista */}
                 <section className="mt-8">
                   {isFetching ? (
                     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-8 text-center text-sm text-zinc-400">
@@ -379,9 +394,9 @@ export default function DashboardPage() {
                         Nincs megjeleníthető műszak ebben a cégben.
                       </p>
                       <p className="mt-1 text-xs text-zinc-500">
-                        {isAdmin
+                        {isManager
                           ? "Kattints a „+ Új műszak” gombra az első beosztás létrehozásához."
-                          : "Amint a műszakvezető beoszt téged, itt fognak megjelenni a műszakjaid."}
+                          : "Amint a vezetőd beoszt téged, itt fognak megjelenni a műszakjaid."}
                       </p>
                     </div>
                   ) : (
@@ -446,7 +461,7 @@ export default function DashboardPage() {
                               </div>
                             </div>
 
-                            {isAdmin && (
+                            {isManager && (
                               <div className="flex items-center justify-end gap-2">
                                 <button
                                   onClick={() => handleDelete(shift)}
@@ -477,11 +492,10 @@ export default function DashboardPage() {
         />
       )}
 
-      {companyModalTab && (
+      {showJoinModal && (
         <CompanyActionModal
-          initialTab={companyModalTab}
-          onClose={() => setCompanyModalTab(null)}
-          onSuccess={handleCompanyAdded}
+          onClose={() => setShowJoinModal(false)}
+          onSuccess={handleCompanyJoined}
         />
       )}
     </div>

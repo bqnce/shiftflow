@@ -39,6 +39,7 @@ public record UserDto(
     int Id,
     string FullName,
     string Email,
+    bool IsSystemAdmin,
     List<UserCompanyDto> Companies
 );
 

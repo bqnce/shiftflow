@@ -22,7 +22,7 @@ public class CompaniesController : ControllerBase
         _access = access;
     }
 
-    // Bejelentkezett felhasználó cégei
+    // Bejelentkezett felhasználó saját cégei (meghívókód kizárólag Vezetőnek látszik)
     [HttpGet]
     public async Task<ActionResult<List<UserCompanyDto>>> GetMyCompanies()
     {
@@ -38,49 +38,13 @@ public class CompaniesController : ControllerBase
                 m.CompanyId,
                 m.Company.Name,
                 m.Role.ToString(),
-                m.Role == CompanyRole.Admin ? m.Company.InviteCode : null))
+                m.Role == CompanyRole.Manager ? m.Company.InviteCode : null))
             .ToListAsync();
 
         return Ok(companies);
     }
 
-    // Új cég létrehozása -> a létrehozó automatikusan Admin lesz benne
-    [HttpPost]
-    public async Task<ActionResult<UserCompanyDto>> CreateCompany(CreateCompanyRequest request)
-    {
-        if (!CompanyAccessService.TryGetUserId(User, out var userId))
-            return Unauthorized();
-
-        string inviteCode;
-        do
-        {
-            inviteCode = InviteCodeGenerator.Generate();
-        } while (await _db.Companies.AnyAsync(c => c.InviteCode == inviteCode));
-
-        var company = new Company
-        {
-            Name = request.Name.Trim(),
-            InviteCode = inviteCode
-        };
-
-        var membership = new CompanyMembership
-        {
-            UserId = userId,
-            Company = company,
-            Role = CompanyRole.Admin,
-            IsActive = true
-        };
-
-        _db.Companies.Add(company);
-        _db.CompanyMemberships.Add(membership);
-        await _db.SaveChangesAsync();
-
-        return Created(
-            $"/api/companies/{company.Id}",
-            new UserCompanyDto(company.Id, company.Name, CompanyRole.Admin.ToString(), company.InviteCode));
-    }
-
-    // Csatlakozás meglévő céghez meghívókóddal -> Employee szerepkörrel
+    // Dolgozó csatlakozása meghívókóddal
     [HttpPost("join")]
     public async Task<ActionResult<UserCompanyDto>> JoinCompany(JoinCompanyRequest request)
     {
@@ -102,34 +66,32 @@ public class CompaniesController : ControllerBase
                 : StatusCode(StatusCodes.Status403Forbidden, new { message = "A tagságod ebben a cégben inaktiválva lett." });
         }
 
-        var membership = new CompanyMembership
+        _db.CompanyMemberships.Add(new CompanyMembership
         {
             UserId = userId,
             CompanyId = company.Id,
             Role = CompanyRole.Employee,
             IsActive = true
-        };
-
-        _db.CompanyMemberships.Add(membership);
+        });
         await _db.SaveChangesAsync();
 
         return Ok(new UserCompanyDto(company.Id, company.Name, CompanyRole.Employee.ToString(), null));
     }
 
-    // Adott cég dolgozóinak listázása (csak az adott cég Adminja)
+    // Adott cég dolgozóinak listázása (csak az adott cég Vezetője)
     [HttpGet("{companyId:int}/members")]
     public async Task<ActionResult<List<CompanyMemberDto>>> GetMembers(int companyId)
     {
         if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        if (!await _access.IsAdminAsync(userId, companyId))
+        if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
 
         var members = await _db.CompanyMemberships
             .AsNoTracking()
             .Include(m => m.User)
-            .Where(m => m.CompanyId == companyId && m.User.IsActive)
+            .Where(m => m.CompanyId == companyId && m.IsActive && m.User.IsActive)
             .OrderBy(m => m.User.FullName)
             .Select(m => new CompanyMemberDto(
                 m.UserId,
@@ -143,49 +105,65 @@ public class CompaniesController : ControllerBase
         return Ok(members);
     }
 
-    // Tag szerepkörének módosítása (Admin <-> Employee), az utolsó Admin nem fokozható le
-    [HttpPatch("{companyId:int}/members/{memberUserId:int}/role")]
-    public async Task<ActionResult<CompanyMemberDto>> UpdateMemberRole(
+    // Dolgozó hozzáadása a céghez e-mail alapján (csak az adott cég Vezetője, mindig Employee ranggal)
+    [HttpPost("{companyId:int}/members")]
+    public async Task<ActionResult<CompanyMemberDto>> AddMemberByEmail(
         int companyId,
-        int memberUserId,
-        UpdateMemberRoleRequest request)
+        AddMemberByEmailRequest request)
     {
         if (!CompanyAccessService.TryGetUserId(User, out var userId))
             return Unauthorized();
 
-        if (!await _access.IsAdminAsync(userId, companyId))
+        if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
 
-        if (!Enum.TryParse<CompanyRole>(request.Role, ignoreCase: true, out var newRole))
-            return BadRequest(new { message = "Érvénytelen szerepkör. Engedélyezett: Employee, Admin." });
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var targetUser = await _db.Users
+            .SingleOrDefaultAsync(u => u.Email == normalizedEmail && u.IsActive);
 
-        var membership = await _db.CompanyMemberships
-            .Include(m => m.User)
-            .SingleOrDefaultAsync(m => m.CompanyId == companyId && m.UserId == memberUserId);
+        if (targetUser is null)
+            return NotFound(new { message = "Nincs ilyen e-mail címmel regisztrált felhasználó. Előbb regisztrálnia kell." });
 
-        if (membership is null)
-            return NotFound(new { message = "A felhasználó nem tagja ennek a cégnek." });
+        var existing = await _db.CompanyMemberships
+            .SingleOrDefaultAsync(m => m.CompanyId == companyId && m.UserId == targetUser.Id);
 
-        if (membership.Role == CompanyRole.Admin && newRole == CompanyRole.Employee)
+        if (existing is not null)
         {
-            var activeAdminCount = await _db.CompanyMemberships.CountAsync(m =>
-                m.CompanyId == companyId &&
-                m.IsActive &&
-                m.Role == CompanyRole.Admin);
+            if (existing.IsActive)
+                return Conflict(new { message = "Ez a felhasználó már tagja a cégnek." });
 
-            if (activeAdminCount <= 1)
-                return BadRequest(new { message = "A cégben legalább egy aktív Adminnak maradnia kell." });
+            existing.IsActive = true;
+            existing.Role = CompanyRole.Employee;
+            await _db.SaveChangesAsync();
+
+            return Ok(new CompanyMemberDto(
+                targetUser.Id,
+                targetUser.FullName,
+                targetUser.Email,
+                existing.Role.ToString(),
+                existing.IsActive,
+                existing.JoinedAt));
         }
 
-        membership.Role = newRole;
+        var membership = new CompanyMembership
+        {
+            CompanyId = companyId,
+            UserId = targetUser.Id,
+            Role = CompanyRole.Employee,
+            IsActive = true
+        };
+
+        _db.CompanyMemberships.Add(membership);
         await _db.SaveChangesAsync();
 
-        return Ok(new CompanyMemberDto(
-            membership.UserId,
-            membership.User.FullName,
-            membership.User.Email,
-            membership.Role.ToString(),
-            membership.IsActive,
-            membership.JoinedAt));
+        return Created(
+            $"/api/companies/{companyId}/members",
+            new CompanyMemberDto(
+                targetUser.Id,
+                targetUser.FullName,
+                targetUser.Email,
+                membership.Role.ToString(),
+                membership.IsActive,
+                membership.JoinedAt));
     }
 }

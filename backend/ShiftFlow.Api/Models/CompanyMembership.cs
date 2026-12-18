@@ -3,7 +3,7 @@ namespace ShiftFlow.Api.Models;
 public enum CompanyRole
 {
     Employee,
-    Admin
+    Manager
 }
 
 public class CompanyMembership
