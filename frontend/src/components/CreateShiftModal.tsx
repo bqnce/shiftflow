@@ -2,16 +2,19 @@
 
 import { FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { createShift, EmployeeSummary } from "@/lib/shifts";
+import { CompanyMember } from "@/lib/companies";
+import { createShift } from "@/lib/shifts";
 
 interface CreateShiftModalProps {
-  employees: EmployeeSummary[];
+  companyId: number;
+  members: CompanyMember[];
   onClose: () => void;
   onCreated: () => void;
 }
 
 export function CreateShiftModal({
-  employees,
+  companyId,
+  members,
   onClose,
   onCreated,
 }: CreateShiftModalProps) {
@@ -33,14 +36,13 @@ export function CreateShiftModal({
     const startDate = new Date(`${date}T${startClock}:00`);
     const endDate = new Date(`${date}T${endClock}:00`);
 
-    // Éjszakai műszak támogatás: ha a befejezés korábbi, mint a kezdés (pl. 22:00 - 06:00), másnapra tolja
     if (endDate <= startDate) {
       endDate.setDate(endDate.getDate() + 1);
     }
 
     setIsSubmitting(true);
     try {
-      await createShift({
+      await createShift(companyId, {
         userId: userId === "" ? null : Number(userId),
         startTime: startDate.toISOString(),
         endTime: endDate.toISOString(),
@@ -76,7 +78,7 @@ export function CreateShiftModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-              Dolgozó
+              Dolgozó (csak az aktív cég tagjai)
             </label>
             <select
               value={userId}
@@ -84,11 +86,11 @@ export function CreateShiftModal({
               className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 outline-none focus:border-zinc-500"
             >
               <option value="">— Gazdátlan (szabad műszak) —</option>
-              {employees
-                .filter((emp) => emp.isActive)
-                .map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName} ({emp.email})
+              {members
+                .filter((m) => m.isActive)
+                .map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.fullName} ({m.email})
                   </option>
                 ))}
             </select>

@@ -2,20 +2,13 @@ import { apiFetch } from "./api";
 
 export interface Shift {
   id: number;
+  companyId: number;
   userId: number | null;
   userFullName: string | null;
   startTime: string;
   endTime: string;
   position: string;
   notes: string | null;
-}
-
-export interface EmployeeSummary {
-  id: number;
-  fullName: string;
-  email: string;
-  role: "Employee" | "Admin";
-  isActive: boolean;
 }
 
 export interface CreateShiftPayload {
@@ -26,27 +19,23 @@ export interface CreateShiftPayload {
   notes: string | null;
 }
 
-export function getMyShifts() {
-  return apiFetch<Shift[]>("/api/shifts/my");
+export function getMyShifts(companyId: number) {
+  return apiFetch<Shift[]>(`/api/companies/${companyId}/shifts/my`);
 }
 
-export function getAllShifts() {
-  return apiFetch<Shift[]>("/api/shifts");
+export function getAllShifts(companyId: number) {
+  return apiFetch<Shift[]>(`/api/companies/${companyId}/shifts`);
 }
 
-export function getUsers() {
-  return apiFetch<EmployeeSummary[]>("/api/users");
-}
-
-export function createShift(payload: CreateShiftPayload) {
-  return apiFetch<Shift>("/api/shifts", {
+export function createShift(companyId: number, payload: CreateShiftPayload) {
+  return apiFetch<Shift>(`/api/companies/${companyId}/shifts`, {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export function deleteShift(id: number) {
-  return apiFetch<void>(`/api/shifts/${id}`, {
+export function deleteShift(companyId: number, shiftId: number) {
+  return apiFetch<void>(`/api/companies/${companyId}/shifts/${shiftId}`, {
     method: "DELETE",
   });
 }
