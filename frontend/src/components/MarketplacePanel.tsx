@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Clock,
+  Tag,
+  Undo2,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/base/buttons/button";
 import {
   cancelShiftListing,
   claimShiftListing,
@@ -30,23 +38,23 @@ const STATUS_BADGE: Record<
 > = {
   Open: {
     label: "Nyitott (vevőre vár)",
-    className: "border-sky-800/60 bg-sky-950/50 text-sky-300",
+    className: "border-[#cbdcef] bg-[#f3f7fb] text-[#345278]",
   },
   PendingApproval: {
     label: "Vezetői jóváhagyásra vár",
-    className: "border-amber-800/60 bg-amber-950/50 text-amber-300",
+    className: "border-amber-200 bg-amber-50 text-amber-800",
   },
   Approved: {
     label: "Jóváhagyva",
-    className: "border-emerald-800/60 bg-emerald-950/50 text-emerald-300",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
   Rejected: {
     label: "Elutasítva",
-    className: "border-red-900/60 bg-red-950/50 text-red-300",
+    className: "border-red-200 bg-red-50 text-red-700",
   },
   Cancelled: {
     label: "Visszavonva",
-    className: "border-zinc-700 bg-zinc-800 text-zinc-400",
+    className: "border-slate-200 bg-slate-100 text-slate-500",
   },
 };
 
@@ -105,34 +113,46 @@ export function MarketplacePanel({
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-8 text-center text-sm text-zinc-400">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center text-sm text-slate-400 shadow-2xs">
         Műszakbörze betöltése...
       </div>
     );
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {/* 1. Nyitott eladó műszakok */}
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-200">
-            Elvihető műszakok a cégnél ({marketListings.length} db)
-          </h2>
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Elvihető műszakok a cégnél
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Csak az előző munkanap 14:00-s határidőn belüli, szabad hirdetések
+              látszanak.
+            </p>
+          </div>
+          <span className="rounded-full bg-[#e8f0f9] px-2.5 py-0.5 text-xs font-semibold text-[#345278]">
+            {marketListings.length} db
+          </span>
         </div>
 
         {marketListings.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/20 p-8 text-center">
-            <p className="text-sm font-medium text-zinc-300">
+          <div className="p-12 text-center">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f3f7fb] text-[#4d77a8]">
+              <ArrowLeftRight className="h-5 w-5" />
+            </div>
+            <p className="mt-3 text-sm font-medium text-slate-800">
               Jelenleg nincs eladó műszak a börzén.
             </p>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-slate-500">
               A saját műszakjaidat a „Saját műszakjaim” fülön adhatod fel
               eladásra.
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-slate-100">
             {marketListings.map((listing) => {
               const dateInfo = formatShiftDate(listing.offerStartTime);
               const hours = getShiftDurationHours(
@@ -145,77 +165,85 @@ export function MarketplacePanel({
               return (
                 <div
                   key={listing.id}
-                  className="flex flex-col justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-4 px-5 py-4 transition-colors duration-200 hover:bg-[#f9fafc] sm:flex-row sm:items-center"
                 >
                   <div className="flex items-start gap-4">
-                    <div className="flex w-14 shrink-0 flex-col items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 py-2 text-center">
-                      <span className="text-[10px] font-semibold tracking-wider text-zinc-400">
+                    <div className="flex w-13 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-200/80 bg-[#f8fafc] py-2 text-center">
+                      <span className="text-[10px] font-semibold tracking-wider text-[#4d77a8]">
                         {dateInfo.monthShort}
                       </span>
-                      <span className="text-lg font-bold leading-tight">
+                      <span className="text-base font-bold leading-tight text-slate-900">
                         {dateInfo.dayNum}
                       </span>
                     </div>
 
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-zinc-100">
+                        <span className="text-sm font-semibold text-slate-900">
                           {formatTime(listing.offerStartTime)} –{" "}
                           {formatTime(listing.offerEndTime)}
                         </span>
-                        <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                           {hours} óra
                         </span>
                         <span
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${listing.isPartial
-                              ? "border-indigo-800/60 bg-indigo-950/50 text-indigo-300"
-                              : "border-zinc-700 bg-zinc-800 text-zinc-300"
-                            }`}
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                            listing.isPartial
+                              ? "border-[#cbdcef] bg-[#f3f7fb] text-[#345278]"
+                              : "border-slate-200 bg-slate-50 text-slate-600"
+                          }`}
                         >
                           {listing.isPartial ? "Részműszak" : "Teljes műszak"}
                         </span>
                       </div>
 
-                      <p className="mt-1 text-sm text-zinc-300">
-                        {listing.position}
-                        <span className="text-zinc-500">
+                      <p className="mt-1 text-xs text-slate-600">
+                        <span className="font-medium text-slate-800">
+                          {listing.position}
+                        </span>
+                        <span className="text-slate-400">
                           {" "}
                           · Eladó: {listing.sellerFullName}
                         </span>
                       </p>
 
                       {listing.sellerNote && (
-                        <p className="mt-1 text-xs text-zinc-400">
+                        <p className="mt-1 text-xs italic text-slate-500">
                           „{listing.sellerNote}”
                         </p>
                       )}
 
-                      <p className="mt-1 text-[11px] text-amber-300/80">
-                        Elviteli és jóváhagyási határidő:{" "}
-                        {formatDeadline(listing.approvalDeadline)}
+                      <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                        <Clock className="h-3 w-3" />
+                        Határidő: {formatDeadline(listing.approvalDeadline)}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-end gap-2">
                     {isOwn ? (
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="small"
                         disabled={isBusy}
                         onClick={() => handleCancel(listing)}
-                        className="rounded-lg border border-zinc-700 px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
+                        className="!h-9 !rounded-xl !border-slate-200 !bg-white !px-3.5 !text-xs !font-medium !text-slate-700 hover:!bg-slate-50"
                       >
-                        {isBusy ? "Visszavonás..." : "Visszavonás"}
-                      </button>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Undo2 className="h-3.5 w-3.5" />
+                          {isBusy ? "Visszavonás..." : "Visszavonás"}
+                        </span>
+                      </Button>
                     ) : (
-                      <button
-                        type="button"
+                      <Button
+                        variant="primary"
+                        size="small"
                         disabled={isBusy}
                         onClick={() => handleClaim(listing)}
-                        className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                        className="!h-9 !rounded-xl !bg-[#4d77a8] !px-4 !text-xs !font-medium !text-white shadow-xs hover:!bg-[#3e6491]"
                       >
                         {isBusy ? "Feldolgozás..." : "Elviszem"}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -225,18 +253,23 @@ export function MarketplacePanel({
         )}
       </section>
 
-      {/* 2. Saját eladások és igénylések */}
-      <section>
-        <h2 className="mb-3 text-sm font-semibold text-zinc-200">
-          Saját hirdetéseim és elvitt műszakjaim ({myListings.length} db)
-        </h2>
+      {/* 2. Saját eladások és elvitt műszakok */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Saját hirdetéseim és elvitt műszakjaim
+          </h2>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+            {myListings.length} db
+          </span>
+        </div>
 
         {myListings.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">
+          <div className="p-8 text-center text-xs text-slate-500">
             Még nem adtál fel és nem vittél el műszakot ebben a cégben.
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-slate-100">
             {myListings.map((listing) => {
               const dateInfo = formatShiftDate(listing.offerStartTime);
               const hours = getShiftDurationHours(
@@ -250,7 +283,7 @@ export function MarketplacePanel({
               return (
                 <div
                   key={listing.id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-3 px-5 py-4 transition-colors duration-200 hover:bg-[#f9fafc] sm:flex-row sm:items-center"
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -259,43 +292,50 @@ export function MarketplacePanel({
                       >
                         {badge.label}
                       </span>
-                      <span className="rounded bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        <Tag className="h-3 w-3 text-[#4d77a8]" />
                         {isSeller ? "Eladásom" : "Elvittem"}
                       </span>
-                      <span className="text-xs text-zinc-400">
+                      <span className="text-xs text-slate-500">
                         {dateInfo.fullDate},{" "}
                         {formatTime(listing.offerStartTime)} –{" "}
                         {formatTime(listing.offerEndTime)} ({hours} óra)
                       </span>
                     </div>
 
-                    <p className="mt-1.5 text-sm text-zinc-200">
-                      {listing.position}
-                      <span className="text-zinc-400">
-                        {" "}
-                        · {listing.sellerFullName}
-                        {listing.buyerFullName
-                          ? ` → ${listing.buyerFullName}`
-                          : ""}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-700">
+                      <span className="font-semibold text-slate-900">
+                        {listing.position}
                       </span>
-                    </p>
+                      <span className="text-slate-300">·</span>
+                      <span>{listing.sellerFullName}</span>
+                      {listing.buyerFullName && (
+                        <>
+                          <ArrowRight className="h-3 w-3 text-slate-400" />
+                          <span className="font-medium text-[#345278]">
+                            {listing.buyerFullName}
+                          </span>
+                        </>
+                      )}
+                    </div>
 
                     {listing.reviewNote && (
-                      <p className="mt-1 text-xs text-zinc-400">
+                      <p className="mt-1 text-xs text-slate-500">
                         Vezetői megjegyzés: „{listing.reviewNote}”
                       </p>
                     )}
                   </div>
 
                   {isSeller && listing.status === "Open" && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="small"
                       disabled={isBusy}
                       onClick={() => handleCancel(listing)}
-                      className="self-end rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50 sm:self-center"
+                      className="self-end !h-8 !rounded-xl !border-slate-200 !bg-white !px-3 !text-xs !font-medium !text-slate-700 hover:!bg-slate-50 sm:self-center"
                     >
                       Visszavonás
-                    </button>
+                    </Button>
                   )}
                 </div>
               );

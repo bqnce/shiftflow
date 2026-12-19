@@ -1,7 +1,9 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { KeyRound, X } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/base/buttons/button";
 import { joinCompany, UserCompany } from "@/lib/companies";
 
 interface CompanyActionModalProps {
@@ -22,33 +24,51 @@ export function CompanyActionModal({
 
     try {
       const company = await joinCompany(inviteCode.trim().toUpperCase());
-      toast.success(`Sikeresen csatlakoztál a(z) „${company.companyName}” céghez.`);
+      toast.success(
+        `Sikeresen csatlakoztál a(z) „${company.companyName}” céghez.`
+      );
       await onSuccess(company);
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sikertelen csatlakozás.");
+      toast.error(
+        err instanceof Error ? err.message : "Sikertelen csatlakozás."
+      );
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Csatlakozás céghez</h2>
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/35 px-4 backdrop-blur-xs"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-3xl border border-slate-200/90 bg-white p-6 shadow-2xl"
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f3f7fb] text-[#4d77a8]">
+              <KeyRound className="h-4 w-4" />
+            </span>
+            <h2 className="text-lg font-semibold tracking-tight text-slate-950">
+              Csatlakozás céghez
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-2 py-1 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            aria-label="Ablak bezárása"
+            className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
           >
-            ✕
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
               Meghívókód
             </label>
             <input
@@ -58,29 +78,32 @@ export function CompanyActionModal({
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
               placeholder="pl. SF-7K9M2P"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 font-mono text-sm uppercase tracking-wider text-zinc-100 placeholder-zinc-600 outline-none focus:border-zinc-500"
+              className="w-full rounded-xl border border-slate-200 bg-[#f9fafc] px-3.5 py-2.5 font-mono text-sm uppercase tracking-wider text-slate-900 placeholder-slate-400 outline-none transition-all duration-200 hover:border-slate-300 focus:border-[#4d77a8] focus:bg-white focus:ring-4 focus:ring-[#4d77a8]/12"
             />
-            <p className="mt-1.5 text-xs text-zinc-500">
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">
               Add meg a cégvezetőtől kapott meghívókódot, vagy kérd meg, hogy
-              adjon hozzá az e-mail címed alapján.
+              adjon hozzá a regisztrált e-mail címed alapján.
             </p>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="small"
               onClick={onClose}
-              className="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800"
+              className="!h-9 !rounded-xl !border-slate-200 !bg-white !px-4 !text-xs !font-medium !text-slate-700 hover:!bg-slate-50"
             >
               Mégse
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
+              size="small"
               disabled={isSubmitting}
-              className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:opacity-50"
+              className="!h-9 !rounded-xl !bg-[#4d77a8] !px-4 !text-xs !font-medium !text-white shadow-xs hover:!bg-[#3e6491]"
             >
               {isSubmitting ? "Csatlakozás..." : "Csatlakozás"}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

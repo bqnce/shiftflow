@@ -1,9 +1,22 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { toast } from "sonner";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  User,
+} from "lucide-react";
+import { toast } from "sonner";
+import { AuthShell } from "@/components/AuthShell";
+import { Button } from "@/components/base/buttons/button";
 import { useAuth } from "@/context/AuthContext";
 
 export default function RegisterPage() {
@@ -14,6 +27,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -23,147 +38,234 @@ export default function RegisterPage() {
     }
   }, [user, isLoading, router]);
 
+  const passwordLongEnough = password.length >= 8;
+  const passwordsMatch =
+    confirmPassword.length > 0 && password === confirmPassword;
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 8) {
+    if (fullName.trim().length < 2) {
+      setError("Add meg a teljes neved (legalább 2 karakter).");
+      return;
+    }
+
+    if (!passwordLongEnough) {
       setError("A jelszónak legalább 8 karakter hosszúnak kell lennie.");
       return;
     }
 
     if (password !== confirmPassword) {
-      setError("A két jelszó nem egyezik.");
+      setError("A két megadott jelszó nem egyezik.");
       return;
     }
 
     setIsSubmitting(true);
-
     try {
-      await register(fullName, email, password);
-      toast.success("Sikeres regisztráció! Kérlek, jelentkezz be.");
+      await register(fullName.trim(), email.trim(), password);
+      toast.success("Fiók létrehozva! Most már bejelentkezhetsz.");
       router.push("/login");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sikertelen regisztráció.");
+      setError(
+        err instanceof Error ? err.message : "Sikertelen regisztráció."
+      );
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-xl">
-        <div className="mb-6">
-          <h1 className="text-2xl font-semibold tracking-tight">Fiók létrehozása</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Regisztrálj a ShiftFlow rendszerbe dolgozóként.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="fullName"
-              className="mb-1.5 block text-xs font-medium text-zinc-300"
-            >
-              Teljes név
-            </label>
+    <AuthShell
+      title="Fiók létrehozása"
+      subtitle="Regisztrálj a ShiftFlow-ba, majd csatlakozz a cégedhez e-maillel vagy meghívókóddal."
+      footer={
+        <>
+          Van már fiókod?{" "}
+          <Link
+            href="/login"
+            className="font-medium text-[#4d77a8] transition-colors duration-200 ease-out hover:text-[#345278]"
+          >
+            Bejelentkezés
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label
+            htmlFor="register-name"
+            className="mb-1.5 block text-xs font-medium text-slate-700"
+          >
+            Teljes név
+          </label>
+          <div className="relative">
+            <User className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              id="fullName"
+              id="register-name"
               type="text"
               required
+              minLength={2}
+              maxLength={100}
               autoComplete="name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Kovács Péter"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 outline-none focus:border-zinc-500"
+              placeholder="pl. Kovács Anna"
+              className="w-full rounded-xl border border-slate-200 bg-[#f9fafc] py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all duration-200 ease-out hover:border-slate-300 focus:border-[#4d77a8] focus:bg-white focus:ring-4 focus:ring-[#4d77a8]/12"
             />
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-1.5 block text-xs font-medium text-zinc-300"
-            >
-              E-mail cím
-            </label>
+        <div>
+          <label
+            htmlFor="register-email"
+            className="mb-1.5 block text-xs font-medium text-slate-700"
+          >
+            E-mail cím
+          </label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              id="email"
+              id="register-email"
               type="email"
               required
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nev@ceg.hu"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 outline-none focus:border-zinc-500"
+              className="w-full rounded-xl border border-slate-200 bg-[#f9fafc] py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all duration-200 ease-out hover:border-slate-300 focus:border-[#4d77a8] focus:bg-white focus:ring-4 focus:ring-[#4d77a8]/12"
             />
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="password"
-              className="mb-1.5 block text-xs font-medium text-zinc-300"
-            >
-              Jelszó (min. 8 karakter)
-            </label>
+        <div>
+          <label
+            htmlFor="register-password"
+            className="mb-1.5 block text-xs font-medium text-slate-700"
+          >
+            Jelszó
+          </label>
+          <div className="relative">
+            <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              id="password"
-              type="password"
+              id="register-password"
+              type={showPassword ? "text" : "password"}
               required
               minLength={8}
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 outline-none focus:border-zinc-500"
+              placeholder="Legalább 8 karakter"
+              className="w-full rounded-xl border border-slate-200 bg-[#f9fafc] py-2.5 pr-10 pl-10 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all duration-200 ease-out hover:border-slate-300 focus:border-[#4d77a8] focus:bg-white focus:ring-4 focus:ring-[#4d77a8]/12"
             />
-          </div>
-
-          <div>
-            <label
-              htmlFor="confirmPassword"
-              className="mb-1.5 block text-xs font-medium text-zinc-300"
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={
+                showPassword ? "Jelszó elrejtése" : "Jelszó megjelenítése"
+              }
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors duration-200 ease-out hover:bg-slate-100 hover:text-slate-700"
             >
-              Jelszó megerősítése
-            </label>
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="register-confirm"
+            className="mb-1.5 block text-xs font-medium text-slate-700"
+          >
+            Jelszó megerősítése
+          </label>
+          <div className="relative">
+            <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              id="confirmPassword"
-              type="password"
+              id="register-confirm"
+              type={showConfirm ? "text" : "password"}
               required
               minLength={8}
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 outline-none focus:border-zinc-500"
+              placeholder="Írd be újra a jelszót"
+              className="w-full rounded-xl border border-slate-200 bg-[#f9fafc] py-2.5 pr-10 pl-10 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all duration-200 ease-out hover:border-slate-300 focus:border-[#4d77a8] focus:bg-white focus:ring-4 focus:ring-[#4d77a8]/12"
             />
+            <button
+              type="button"
+              onClick={() => setShowConfirm((prev) => !prev)}
+              aria-label={
+                showConfirm ? "Jelszó elrejtése" : "Jelszó megjelenítése"
+              }
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors duration-200 ease-out hover:bg-slate-100 hover:text-slate-700"
+            >
+              {showConfirm ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
           </div>
 
-          {error && (
-            <div className="rounded-lg border border-red-900/60 bg-red-950/50 px-3 py-2 text-sm text-red-300">
-              {error}
+          {/* Finom élő állapotjelző */}
+          {password.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-3 text-[11px]">
+              <span
+                className={`inline-flex items-center gap-1 transition-colors duration-200 ${
+                  passwordLongEnough ? "text-emerald-600" : "text-slate-400"
+                }`}
+              >
+                <Check className="h-3 w-3" />
+                Min. 8 karakter
+              </span>
+              {confirmPassword.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 transition-colors duration-200 ${
+                    passwordsMatch ? "text-emerald-600" : "text-red-500"
+                  }`}
+                >
+                  <Check className="h-3 w-3" />
+                  {passwordsMatch ? "Jelszavak egyeznek" : "Nem egyezik"}
+                </span>
+              )}
             </div>
           )}
+        </div>
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full rounded-lg bg-zinc-100 px-4 py-2.5 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
           >
-            {isSubmitting ? "Regisztráció..." : "Regisztráció"}
-          </button>
-        </form>
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+            <span>{error}</span>
+          </div>
+        )}
 
-        <p className="mt-5 text-center text-sm text-zinc-400">
-          Van már fiókod?{" "}
-          <Link
-            href="/login"
-            className="font-medium text-zinc-100 underline-offset-4 hover:underline"
-          >
-            Bejelentkezés
-          </Link>
-        </p>
-      </div>
-    </main>
+        <Button
+          type="submit"
+          variant="primary"
+          size="medium"
+          disabled={isSubmitting}
+          className="group mt-2 !h-11 !w-full !rounded-xl !bg-[#4d77a8] !text-sm !font-medium !text-white shadow-sm transition-all duration-200 ease-out hover:!bg-[#3e6491] hover:shadow-md disabled:opacity-60"
+        >
+          {isSubmitting ? (
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Fiók létrehozása...
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-2">
+              Regisztráció
+              <ArrowRight className="h-4 w-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
+            </span>
+          )}
+        </Button>
+      </form>
+    </AuthShell>
   );
 }
