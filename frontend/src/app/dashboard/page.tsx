@@ -11,6 +11,7 @@ import {
 } from "@/lib/companies";
 import {
   deleteShift,
+  formatDeadline,
   formatShiftDate,
   formatTime,
   getAllShifts,
@@ -227,11 +228,10 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setShowAdminPanel((prev) => !prev)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                  showAdminPanel
-                    ? "bg-amber-400 text-zinc-950"
-                    : "border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-950/70"
-                }`}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${showAdminPanel
+                  ? "bg-amber-400 text-zinc-950"
+                  : "border border-amber-700/60 bg-amber-950/40 text-amber-300 hover:bg-amber-950/70"
+                  }`}
               >
                 {showAdminPanel ? "Admin panel (aktív)" : "Admin panel"}
               </button>
@@ -267,11 +267,10 @@ export default function DashboardPage() {
 
             {!showAdminPanel && activeCompany && (
               <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                  isManager
-                    ? "border border-emerald-800/60 bg-emerald-950/50 text-emerald-300"
-                    : "border border-zinc-700 bg-zinc-800 text-zinc-300"
-                }`}
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${isManager
+                  ? "border border-emerald-800/60 bg-emerald-950/50 text-emerald-300"
+                  : "border border-zinc-700 bg-zinc-800 text-zinc-300"
+                  }`}
               >
                 {isManager ? "Vezető" : "Dolgozó"}
               </span>
@@ -336,11 +335,10 @@ export default function DashboardPage() {
                   {isManager && (
                     <button
                       onClick={() => setViewMode("all")}
-                      className={`rounded-md px-3 py-1.5 font-medium transition ${
-                        viewMode === "all"
-                          ? "bg-zinc-100 text-zinc-950"
-                          : "text-zinc-400 hover:text-zinc-100"
-                      }`}
+                      className={`rounded-md px-3 py-1.5 font-medium transition ${viewMode === "all"
+                        ? "bg-zinc-100 text-zinc-950"
+                        : "text-zinc-400 hover:text-zinc-100"
+                        }`}
                     >
                       Beosztás
                     </button>
@@ -348,22 +346,20 @@ export default function DashboardPage() {
 
                   <button
                     onClick={() => setViewMode("my")}
-                    className={`rounded-md px-3 py-1.5 font-medium transition ${
-                      viewMode === "my"
-                        ? "bg-zinc-100 text-zinc-950"
-                        : "text-zinc-400 hover:text-zinc-100"
-                    }`}
+                    className={`rounded-md px-3 py-1.5 font-medium transition ${viewMode === "my"
+                      ? "bg-zinc-100 text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-100"
+                      }`}
                   >
                     {isManager ? "Saját" : "Saját műszakjaim"}
                   </button>
 
                   <button
                     onClick={() => setViewMode("market")}
-                    className={`rounded-md px-3 py-1.5 font-medium transition ${
-                      viewMode === "market"
-                        ? "bg-zinc-100 text-zinc-950"
-                        : "text-zinc-400 hover:text-zinc-100"
-                    }`}
+                    className={`rounded-md px-3 py-1.5 font-medium transition ${viewMode === "market"
+                      ? "bg-zinc-100 text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-100"
+                      }`}
                   >
                     Műszakbörze
                   </button>
@@ -372,20 +368,18 @@ export default function DashboardPage() {
                     <>
                       <button
                         onClick={() => setViewMode("approvals")}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
-                          viewMode === "approvals"
-                            ? "bg-zinc-100 text-zinc-950"
-                            : "text-zinc-400 hover:text-zinc-100"
-                        }`}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${viewMode === "approvals"
+                          ? "bg-zinc-100 text-zinc-950"
+                          : "text-zinc-400 hover:text-zinc-100"
+                          }`}
                       >
                         Jóváhagyások
                         {pendingApprovalsCount > 0 && (
                           <span
-                            className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
-                              viewMode === "approvals"
-                                ? "bg-zinc-950 text-amber-400"
-                                : "bg-amber-400 text-zinc-950"
-                            }`}
+                            className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${viewMode === "approvals"
+                              ? "bg-zinc-950 text-amber-400"
+                              : "bg-amber-400 text-zinc-950"
+                              }`}
                           >
                             {pendingApprovalsCount}
                           </span>
@@ -394,11 +388,10 @@ export default function DashboardPage() {
 
                       <button
                         onClick={() => setViewMode("members")}
-                        className={`rounded-md px-3 py-1.5 font-medium transition ${
-                          viewMode === "members"
-                            ? "bg-zinc-100 text-zinc-950"
-                            : "text-zinc-400 hover:text-zinc-100"
-                        }`}
+                        className={`rounded-md px-3 py-1.5 font-medium transition ${viewMode === "members"
+                          ? "bg-zinc-100 text-zinc-950"
+                          : "text-zinc-400 hover:text-zinc-100"
+                          }`}
                       >
                         Csapat ({members.length})
                       </button>
@@ -471,9 +464,8 @@ export default function DashboardPage() {
                           Gazdátlan műszakok
                         </p>
                         <p
-                          className={`mt-1 text-2xl font-semibold ${
-                            stats.unassignedCount > 0 ? "text-amber-400" : ""
-                          }`}
+                          className={`mt-1 text-2xl font-semibold ${stats.unassignedCount > 0 ? "text-amber-400" : ""
+                            }`}
                         >
                           {stats.unassignedCount} db
                         </p>
@@ -521,8 +513,14 @@ export default function DashboardPage() {
                         const isFuture =
                           now !== null &&
                           new Date(shift.startTime).getTime() > now;
+                        const isDeadlineExpired =
+                          now !== null &&
+                          now > new Date(shift.listingDeadline).getTime();
                         const canListForSale =
-                          isMine && isFuture && !shift.hasActiveListing;
+                          isMine &&
+                          isFuture &&
+                          !shift.hasActiveListing &&
+                          !isDeadlineExpired;
 
                         return (
                           <div
@@ -592,6 +590,18 @@ export default function DashboardPage() {
                                   Eladásra feladom
                                 </button>
                               )}
+
+                              {isMine &&
+                                isFuture &&
+                                !shift.hasActiveListing &&
+                                isDeadlineExpired && (
+                                  <span
+                                    title={`Leadási határidő volt: ${formatDeadline(shift.listingDeadline)}`}
+                                    className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] text-zinc-500"
+                                  >
+                                    Leadási határidő lejárt
+                                  </span>
+                                )}
 
                               {isManager && (
                                 <button

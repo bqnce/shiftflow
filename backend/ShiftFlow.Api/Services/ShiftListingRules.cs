@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace ShiftFlow.Api.Services;
 
 public record TimeRange(DateTimeOffset Start, DateTimeOffset End);
@@ -13,6 +15,56 @@ public static class ShiftListingRules
 {
     public const double MinPartialListingHours = 3.0;
     public const double MinRemainderHours = 1.0;
+    public const int DeadlineHourLocal = 14;
+
+    private static readonly TimeZoneInfo BudapestTimeZone = ResolveBudapestTimeZone();
+
+    private static TimeZoneInfo ResolveBudapestTimeZone()
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Europe/Budapest");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Central European Standard Time");
+        }
+    }
+
+    // Előző munkanap (H-P) 14:00 magyar idő szerint, UTC-re váltva
+    public static DateTimeOffset GetSubmissionDeadlineUtc(DateTimeOffset targetStartUtc)
+    {
+        var localStart = TimeZoneInfo.ConvertTime(targetStartUtc, BudapestTimeZone);
+        var deadlineDate = localStart.Date.AddDays(-1);
+
+        while (deadlineDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            deadlineDate = deadlineDate.AddDays(-1);
+        }
+
+        var localDeadline = new DateTime(
+            deadlineDate.Year,
+            deadlineDate.Month,
+            deadlineDate.Day,
+            DeadlineHourLocal,
+            0,
+            0,
+            DateTimeKind.Unspecified);
+
+        var utcDeadline = TimeZoneInfo.ConvertTimeToUtc(localDeadline, BudapestTimeZone);
+        return new DateTimeOffset(utcDeadline, TimeSpan.Zero);
+    }
+
+    public static bool IsDeadlinePassed(DateTimeOffset targetStartUtc, DateTimeOffset nowUtc)
+    {
+        return nowUtc > GetSubmissionDeadlineUtc(targetStartUtc);
+    }
+
+    public static string FormatDeadlineLocal(DateTimeOffset deadlineUtc)
+    {
+        var local = TimeZoneInfo.ConvertTime(deadlineUtc, BudapestTimeZone);
+        return local.ToString("yyyy. MM. dd. HH:mm", CultureInfo.InvariantCulture);
+    }
 
     public static (bool IsValid, string? Error) ValidateOfferRange(
         DateTimeOffset shiftStartUtc,
@@ -29,6 +81,13 @@ public static class ShiftListingRules
 
         if (offerStartUtc <= nowUtc)
             return (false, "Már elkezdődött vagy múltbeli műszakrész nem adható fel eladásra.");
+
+        var deadlineUtc = GetSubmissionDeadlineUtc(offerStartUtc);
+        if (nowUtc > deadlineUtc)
+        {
+            return (false,
+                $"A leadási határidő lejárt ({FormatDeadlineLocal(deadlineUtc)}). Műszakot legkésőbb az előző munkanap 14:00-ig lehet feladni.");
+        }
 
         var isFullShift = offerStartUtc == shiftStartUtc && offerEndUtc == shiftEndUtc;
         if (!isFullShift)

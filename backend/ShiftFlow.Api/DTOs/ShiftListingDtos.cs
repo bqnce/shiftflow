@@ -41,5 +41,7 @@ public record ShiftListingDto(
     string? ReviewedByFullName,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ClaimedAt,
-    DateTimeOffset? ReviewedAt
+    DateTimeOffset? ReviewedAt,
+    DateTimeOffset ApprovalDeadline,
+    bool IsDeadlineExpired
 );

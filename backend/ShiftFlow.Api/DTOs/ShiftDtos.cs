@@ -31,5 +31,6 @@ public record ShiftDto(
     DateTimeOffset EndTime,
     string Position,
     string? Notes,
-    bool HasActiveListing = false
+    bool HasActiveListing = false,
+    DateTimeOffset ListingDeadline = default
 );

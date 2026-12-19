@@ -22,7 +22,7 @@ public class ShiftListingsController : ControllerBase
         _access = access;
     }
 
-    // 1. Műszakbörze: nyitott (elvihető) eladó műszakok a cégben
+    // 1. Műszakbörze: csak a még határidőn belüli, nyitott műszakok
     [HttpGet("market")]
     public async Task<ActionResult<List<ShiftListingDto>>> GetMarketListings(int companyId)
     {
@@ -39,10 +39,15 @@ public class ShiftListingsController : ControllerBase
             .OrderBy(l => l.OfferStartTime)
             .ToListAsync();
 
-        return Ok(listings.Select(ToDto).ToList());
+        var activeListings = listings
+            .Where(l => !ShiftListingRules.IsDeadlinePassed(l.OfferStartTime, now))
+            .Select(l => ToDto(l, now))
+            .ToList();
+
+        return Ok(activeListings);
     }
 
-    // 2. Saját eladásaim és általam elvitt műszakok (minden státusz)
+    // 2. Saját eladásaim és általam elvitt műszakok
     [HttpGet("my")]
     public async Task<ActionResult<List<ShiftListingDto>>> GetMyListings(int companyId)
     {
@@ -52,15 +57,17 @@ public class ShiftListingsController : ControllerBase
         if (await _access.GetActiveMembershipAsync(userId, companyId) is null)
             return Forbid();
 
+        var now = DateTimeOffset.UtcNow;
+
         var listings = await BaseQuery(companyId)
             .Where(l => l.SellerUserId == userId || l.BuyerUserId == userId)
             .OrderByDescending(l => l.CreatedAt)
             .ToListAsync();
 
-        return Ok(listings.Select(ToDto).ToList());
+        return Ok(listings.Select(l => ToDto(l, now)).ToList());
     }
 
-    // 3. Vezetői jóváhagyási lista (PendingApproval elöl + korábbi elbíráltak naplója)
+    // 3. Vezetői jóváhagyási lista
     [HttpGet("approvals")]
     public async Task<ActionResult<List<ShiftListingDto>>> GetApprovals(int companyId)
     {
@@ -69,6 +76,8 @@ public class ShiftListingsController : ControllerBase
 
         if (!await _access.IsManagerAsync(userId, companyId))
             return Forbid();
+
+        var now = DateTimeOffset.UtcNow;
 
         var listings = await BaseQuery(companyId)
             .Where(l =>
@@ -79,10 +88,10 @@ public class ShiftListingsController : ControllerBase
             .ThenByDescending(l => l.ClaimedAt ?? l.CreatedAt)
             .ToListAsync();
 
-        return Ok(listings.Select(ToDto).ToList());
+        return Ok(listings.Select(l => ToDto(l, now)).ToList());
     }
 
-    // 4. Saját műszak (egész vagy >=3 órás rész) feladása eladásra
+    // 4. Saját műszak feladása eladásra (előző munkanap 14:00-ig)
     [HttpPost]
     public async Task<ActionResult<ShiftListingDto>> CreateListing(
         int companyId,
@@ -111,6 +120,7 @@ public class ShiftListingsController : ControllerBase
         if (alreadyListed)
             return Conflict(new { message = "Erre a műszakra már van aktív eladási hirdetésed." });
 
+        var now = DateTimeOffset.UtcNow;
         var offerStart = (request.OfferStartTime ?? shift.StartTime).ToUniversalTime();
         var offerEnd = (request.OfferEndTime ?? shift.EndTime).ToUniversalTime();
 
@@ -119,7 +129,7 @@ public class ShiftListingsController : ControllerBase
             shift.EndTime.ToUniversalTime(),
             offerStart,
             offerEnd,
-            DateTimeOffset.UtcNow);
+            now);
 
         if (!isValid)
             return BadRequest(new { message = error });
@@ -139,7 +149,7 @@ public class ShiftListingsController : ControllerBase
         await _db.SaveChangesAsync();
 
         var created = await BaseQuery(companyId).SingleAsync(l => l.Id == listing.Id);
-        return Created($"/api/companies/{companyId}/listings/{listing.Id}", ToDto(created));
+        return Created($"/api/companies/{companyId}/listings/{listing.Id}", ToDto(created, now));
     }
 
     // 5. Eladó visszavonja a még nyitott hirdetését
@@ -167,11 +177,12 @@ public class ShiftListingsController : ControllerBase
         listing.Status = ShiftListingStatus.Cancelled;
         await _db.SaveChangesAsync();
 
+        var now = DateTimeOffset.UtcNow;
         var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
-        return Ok(ToDto(updated));
+        return Ok(ToDto(updated, now));
     }
 
-    // 6. Másik dolgozó elviszi (igényli) a műszakot -> PendingApproval
+    // 6. Másik dolgozó elviszi a műszakot (csak a határidőig)
     [HttpPost("{listingId:int}/claim")]
     public async Task<ActionResult<ShiftListingDto>> ClaimListing(int companyId, int listingId)
     {
@@ -194,10 +205,19 @@ public class ShiftListingsController : ControllerBase
         if (listing.SellerUserId == userId)
             return BadRequest(new { message = "A saját meghirdetett műszakodat nem viheted el." });
 
-        if (listing.OfferStartTime <= DateTimeOffset.UtcNow)
+        var now = DateTimeOffset.UtcNow;
+        if (listing.OfferStartTime <= now)
             return BadRequest(new { message = "Ez a műszakrész már elkezdődött, nem vihető el." });
 
-        // Ütközésvizsgálat a vevő saját műszakjaival a cégben
+        var deadlineUtc = ShiftListingRules.GetSubmissionDeadlineUtc(listing.OfferStartTime);
+        if (now > deadlineUtc)
+        {
+            return BadRequest(new
+            {
+                message = $"A műszak átvételi határideje lejárt ({ShiftListingRules.FormatDeadlineLocal(deadlineUtc)})."
+            });
+        }
+
         var hasOverlap = await _db.Shifts.AnyAsync(s =>
             s.CompanyId == companyId &&
             s.UserId == userId &&
@@ -209,15 +229,15 @@ public class ShiftListingsController : ControllerBase
 
         listing.BuyerUserId = userId;
         listing.Status = ShiftListingStatus.PendingApproval;
-        listing.ClaimedAt = DateTimeOffset.UtcNow;
+        listing.ClaimedAt = now;
 
         await _db.SaveChangesAsync();
 
         var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
-        return Ok(ToDto(updated));
+        return Ok(ToDto(updated, now));
     }
 
-    // 7. Vezető jóváhagyja -> tranzakcióban megtörténik a valós műszak átírás / felbontás
+    // 7. Vezető jóváhagyja (szigorúan előző munkanap 14:00-ig)
     [HttpPost("{listingId:int}/approve")]
     public async Task<ActionResult<ShiftListingDto>> ApproveListing(
         int companyId,
@@ -242,11 +262,20 @@ public class ShiftListingsController : ControllerBase
         if (listing.Status != ShiftListingStatus.PendingApproval || !listing.BuyerUserId.HasValue)
             return Conflict(new { message = "Csak jóváhagyásra váró műszakeladás hagyható jóvá." });
 
+        var now = DateTimeOffset.UtcNow;
+        var deadlineUtc = ShiftListingRules.GetSubmissionDeadlineUtc(listing.OfferStartTime);
+        if (now > deadlineUtc)
+        {
+            return BadRequest(new
+            {
+                message = $"A jóváhagyási határidő lejárt ({ShiftListingRules.FormatDeadlineLocal(deadlineUtc)}). Ez a műszakátadás már nem hagyható jóvá."
+            });
+        }
+
         var shift = listing.Shift;
         if (shift.UserId != listing.SellerUserId)
             return Conflict(new { message = "Az eredeti műszak időközben már nem az eladó nevén van." });
 
-        // Vevő tagságának és átfedésének újraellenőrzése jóváhagyáskor
         var buyerActive = await _db.CompanyMemberships.AnyAsync(m =>
             m.CompanyId == companyId &&
             m.UserId == listing.BuyerUserId.Value &&
@@ -265,7 +294,6 @@ public class ShiftListingsController : ControllerBase
         if (buyerOverlap)
             return Conflict(new { message = "A vevőnek időközben átfedő műszakja lett ebben az idősávban." });
 
-        // Műszak tényleges átírása / felbontása
         var plan = ShiftListingRules.ComputeSplitPlan(
             shift.StartTime.ToUniversalTime(),
             shift.EndTime.ToUniversalTime(),
@@ -278,13 +306,11 @@ public class ShiftListingsController : ControllerBase
         }
         else
         {
-            // Az eredeti műszak rekord marad az eladó első megmaradó szelete
             if (plan.SellerBefore is not null)
             {
                 shift.StartTime = plan.SellerBefore.Start;
                 shift.EndTime = plan.SellerBefore.End;
 
-                // Ha a közepét adta el, az utána maradó szelet új Shiftként kerül vissza az eladóhoz
                 if (plan.SellerAfter is not null)
                 {
                     _db.Shifts.Add(new Shift
@@ -300,12 +326,10 @@ public class ShiftListingsController : ControllerBase
             }
             else if (plan.SellerAfter is not null)
             {
-                // A műszak elejét adta el -> az eredeti Shift marad a hátsó rész
                 shift.StartTime = plan.SellerAfter.Start;
                 shift.EndTime = plan.SellerAfter.End;
             }
 
-            // A vevő megkapja a megvásárolt szeletet új Shift rekordként
             _db.Shifts.Add(new Shift
             {
                 CompanyId = companyId,
@@ -320,16 +344,16 @@ public class ShiftListingsController : ControllerBase
         listing.Status = ShiftListingStatus.Approved;
         listing.ReviewedByUserId = userId;
         listing.ReviewNote = string.IsNullOrWhiteSpace(request?.ReviewNote) ? null : request.ReviewNote.Trim();
-        listing.ReviewedAt = DateTimeOffset.UtcNow;
+        listing.ReviewedAt = now;
 
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
 
         var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
-        return Ok(ToDto(updated));
+        return Ok(ToDto(updated, now));
     }
 
-    // 8. Vezető elutasítja -> eredeti műszak változatlanul az eladónál marad
+    // 8. Vezető elutasítja (lejárt kérelem lezárására is engedélyezett)
     [HttpPost("{listingId:int}/reject")]
     public async Task<ActionResult<ShiftListingDto>> RejectListing(
         int companyId,
@@ -351,15 +375,16 @@ public class ShiftListingsController : ControllerBase
         if (listing.Status != ShiftListingStatus.PendingApproval)
             return Conflict(new { message = "Csak jóváhagyásra váró műszakeladás utasítható el." });
 
+        var now = DateTimeOffset.UtcNow;
         listing.Status = ShiftListingStatus.Rejected;
         listing.ReviewedByUserId = userId;
         listing.ReviewNote = string.IsNullOrWhiteSpace(request?.ReviewNote) ? null : request.ReviewNote.Trim();
-        listing.ReviewedAt = DateTimeOffset.UtcNow;
+        listing.ReviewedAt = now;
 
         await _db.SaveChangesAsync();
 
         var updated = await BaseQuery(companyId).SingleAsync(l => l.Id == listingId);
-        return Ok(ToDto(updated));
+        return Ok(ToDto(updated, now));
     }
 
     private IQueryable<ShiftListing> BaseQuery(int companyId) =>
@@ -371,26 +396,32 @@ public class ShiftListingsController : ControllerBase
             .Include(l => l.ReviewedByUser)
             .Where(l => l.CompanyId == companyId);
 
-    private static ShiftListingDto ToDto(ShiftListing l) => new(
-        l.Id,
-        l.CompanyId,
-        l.ShiftId,
-        l.Shift.Position,
-        l.Shift.StartTime,
-        l.Shift.EndTime,
-        l.OfferStartTime,
-        l.OfferEndTime,
-        IsPartial: l.OfferStartTime > l.Shift.StartTime || l.OfferEndTime < l.Shift.EndTime,
-        l.SellerUserId,
-        l.SellerUser.FullName,
-        l.BuyerUserId,
-        l.BuyerUser?.FullName,
-        l.Status.ToString(),
-        l.SellerNote,
-        l.ReviewNote,
-        l.ReviewedByUser?.FullName,
-        l.CreatedAt,
-        l.ClaimedAt,
-        l.ReviewedAt
-    );
+    private static ShiftListingDto ToDto(ShiftListing l, DateTimeOffset nowUtc)
+    {
+        var deadlineUtc = ShiftListingRules.GetSubmissionDeadlineUtc(l.OfferStartTime);
+        return new ShiftListingDto(
+            l.Id,
+            l.CompanyId,
+            l.ShiftId,
+            l.Shift.Position,
+            l.Shift.StartTime,
+            l.Shift.EndTime,
+            l.OfferStartTime,
+            l.OfferEndTime,
+            IsPartial: l.OfferStartTime > l.Shift.StartTime || l.OfferEndTime < l.Shift.EndTime,
+            l.SellerUserId,
+            l.SellerUser.FullName,
+            l.BuyerUserId,
+            l.BuyerUser?.FullName,
+            l.Status.ToString(),
+            l.SellerNote,
+            l.ReviewNote,
+            l.ReviewedByUser?.FullName,
+            l.CreatedAt,
+            l.ClaimedAt,
+            l.ReviewedAt,
+            deadlineUtc,
+            IsDeadlineExpired: nowUtc > deadlineUtc
+        );
+    }
 }

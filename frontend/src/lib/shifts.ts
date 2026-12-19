@@ -10,6 +10,7 @@ export interface Shift {
   position: string;
   notes: string | null;
   hasActiveListing: boolean;
+  listingDeadline: string;
 }
 
 export interface CreateShiftPayload {
@@ -70,6 +71,17 @@ export function formatShiftDate(iso: string): {
 
 export function formatTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("hu-HU", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function formatDeadline(iso: string): string {
+  const date = new Date(iso);
+  return date.toLocaleString("hu-HU", {
+    month: "short",
+    day: "2-digit",
+    weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
   });

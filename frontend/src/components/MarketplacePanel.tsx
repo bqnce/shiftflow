@@ -9,6 +9,7 @@ import {
   ShiftListingStatus,
 } from "@/lib/listings";
 import {
+  formatDeadline,
   formatShiftDate,
   formatTime,
   getShiftDurationHours,
@@ -166,11 +167,10 @@ export function MarketplacePanel({
                           {hours} óra
                         </span>
                         <span
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                            listing.isPartial
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${listing.isPartial
                               ? "border-indigo-800/60 bg-indigo-950/50 text-indigo-300"
                               : "border-zinc-700 bg-zinc-800 text-zinc-300"
-                          }`}
+                            }`}
                         >
                           {listing.isPartial ? "Részműszak" : "Teljes műszak"}
                         </span>
@@ -189,6 +189,11 @@ export function MarketplacePanel({
                           „{listing.sellerNote}”
                         </p>
                       )}
+
+                      <p className="mt-1 text-[11px] text-amber-300/80">
+                        Elviteli és jóváhagyási határidő:{" "}
+                        {formatDeadline(listing.approvalDeadline)}
+                      </p>
                     </div>
                   </div>
 

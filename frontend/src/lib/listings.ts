@@ -28,6 +28,8 @@ export interface ShiftListing {
   createdAt: string;
   claimedAt: string | null;
   reviewedAt: string | null;
+  approvalDeadline: string;
+  isDeadlineExpired: boolean;
 }
 
 export interface CreateShiftListingPayload {

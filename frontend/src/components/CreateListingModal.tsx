@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { createShiftListing } from "@/lib/listings";
 import {
+  formatDeadline,
   formatShiftDate,
   formatTime,
   getShiftDurationHours,
@@ -174,6 +175,9 @@ export function CreateListingModal({
             {formatTime(shift.startTime)} – {formatTime(shift.endTime)} (
             {getShiftDurationHours(shift.startTime, shift.endTime)} óra) ·{" "}
             {shift.position}
+          </p>
+          <p className="mt-1.5 text-amber-300/90">
+            Leadási / jóváhagyási határidő: {formatDeadline(shift.listingDeadline)}
           </p>
         </div>
 

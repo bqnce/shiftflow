@@ -253,6 +253,7 @@ public class ShiftsController : ControllerBase
         s.EndTime,
         s.Position,
         s.Notes,
-        hasActiveListing
+        hasActiveListing,
+        ShiftListingRules.GetSubmissionDeadlineUtc(s.StartTime)
     );
 }
