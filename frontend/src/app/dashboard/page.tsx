@@ -636,7 +636,7 @@ export default function DashboardPage() {
 
       {/* Jobb oldali fő tartalom */}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
-        {/* Felső fejléc sáv (Clinora-stílus) */}
+        {/* Felső fejléc sáv breadcrumb-bal */}
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-3">
@@ -649,34 +649,67 @@ export default function DashboardPage() {
                 <Menu className="h-4 w-4" />
               </button>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate text-base font-semibold tracking-tight text-slate-950 sm:text-lg">
-                    {pageTitle}
-                  </h1>
-                  {!showAdminPanel && activeCompany && (
+              <nav
+                aria-label="Breadcrumb"
+                className="flex min-w-0 items-center gap-2 text-xs sm:text-sm"
+              >
+                {isSystemAdmin && showAdminPanel ? (
+                  <>
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-[#4d77a8]" />
+                    <span className="hidden truncate text-slate-500 sm:inline">
+                      ShiftFlow
+                    </span>
+                    <span className="hidden text-slate-300 sm:inline">/</span>
+                    <h1 className="truncate font-semibold tracking-tight text-slate-950">
+                      {pageTitle}
+                    </h1>
+                  </>
+                ) : activeCompany ? (
+                  <>
+                    <Building2 className="h-4 w-4 shrink-0 text-[#4d77a8]" />
+                    <button
+                      type="button"
+                      onClick={() => selectNav(isManager ? "all" : "my")}
+                      className="hidden max-w-[180px] cursor-pointer truncate text-slate-500 transition-colors duration-200 hover:text-slate-900 sm:inline"
+                    >
+                      {activeCompany.companyName}
+                    </button>
+                    <span className="hidden text-slate-300 sm:inline">/</span>
+                    <h1 className="truncate font-semibold tracking-tight text-slate-950">
+                      {pageTitle}
+                    </h1>
                     <span
-                      className={`hidden rounded-full border px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex ${isManager
-                        ? "border-[#cbdcef] bg-[#f3f7fb] text-[#345278]"
-                        : "border-slate-200 bg-slate-50 text-slate-600"
-                        }`}
+                      className={`hidden shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex ${
+                        isManager
+                          ? "border-[#cbdcef] bg-[#f3f7fb] text-[#345278]"
+                          : "border-slate-200 bg-slate-50 text-slate-600"
+                      }`}
                     >
                       {isManager ? "Vezető" : "Dolgozó"}
                     </span>
-                  )}
-                </div>
-                {todayFormatted && (
-                  <p className="hidden text-xs capitalize text-slate-400 sm:block">
-                    {activeCompany && !showAdminPanel
-                      ? `${activeCompany.companyName} · `
-                      : ""}
-                    {todayFormatted}
-                  </p>
+                  </>
+                ) : (
+                  <>
+                    <CalendarClock className="h-4 w-4 shrink-0 text-[#4d77a8]" />
+                    <span className="hidden text-slate-500 sm:inline">
+                      ShiftFlow
+                    </span>
+                    <span className="hidden text-slate-300 sm:inline">/</span>
+                    <h1 className="truncate font-semibold tracking-tight text-slate-950">
+                      {pageTitle}
+                    </h1>
+                  </>
                 )}
-              </div>
+              </nav>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-3">
+              {todayFormatted && (
+                <span className="hidden text-xs capitalize text-slate-400 md:inline">
+                  {todayFormatted}
+                </span>
+              )}
+
               {isManager &&
                 !showAdminPanel &&
                 activeCompany &&
